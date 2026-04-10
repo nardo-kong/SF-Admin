@@ -1,0 +1,204 @@
+@import 'tailwindcss';
+
+:root {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+/* Markdown tables in chat */
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.prose th,
+.prose td {
+  border: 1px solid var(--tw-prose-th-borders, #374151);
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+.prose th {
+  background: rgba(128, 128, 128, 0.12);
+}
+
+/* Indeterminate bar for long-running chat requests */
+@keyframes chat-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.chat-progress-indeterminate {
+  animation: chat-progress-slide 1.25s ease-in-out infinite;
+}
+
+/* DataTables — dark zinc theme (see https://datatables.net/manual/styling) */
+.dt-zinc-wrap {
+  --dt-html-background: #09090b;
+  --dt-row-stripe: 255, 255, 255;
+  --dt-row-hover: 255, 255, 255;
+  --dt-column-ordering: 255, 255, 255;
+  --dt-row-hover-alpha: 0.07;
+  --dt-row-stripe-alpha: 0.045;
+  --dt-column-ordering-alpha: 0.09;
+  --dt-row-selected: 124, 58, 237;
+  --dt-row-selected-text: 255, 255, 255;
+  --dt-row-selected-link: 228, 228, 228;
+}
+
+.dt-zinc-wrap .dt-container {
+  color: #e4e4e7;
+  font-size: 0.8125rem;
+}
+
+.dt-zinc-wrap .dt-length,
+.dt-zinc-wrap .dt-search,
+.dt-zinc-wrap .dt-info,
+.dt-zinc-wrap .dt-paging {
+  color: #a1a1aa;
+}
+
+.dt-zinc-wrap .dt-input,
+.dt-zinc-wrap .dt-select {
+  border-radius: 0.375rem;
+  border: 1px solid #71717a;
+  background: #18181b;
+  color: #f4f4f5;
+  padding: 0.25rem 0.5rem;
+}
+
+.dt-zinc-wrap div.dt-container .dt-search input {
+  border-color: #71717a;
+}
+
+/* Table frame — higher contrast on dark UI */
+.dt-zinc-wrap table.dataTable {
+  border: 1px solid #52525b;
+  border-radius: 0.375rem;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.dt-zinc-wrap table.dataTable thead > tr > th,
+.dt-zinc-wrap table.dataTable thead > tr > td {
+  border-color: #71717a;
+  border-bottom: 1px solid #71717a;
+  color: #e4e4e7;
+  background: #27272a;
+}
+
+.dt-zinc-wrap table.dataTable tbody > tr > td {
+  border-color: #3f3f46;
+}
+
+.dt-zinc-wrap table.dataTable.display > tbody > tr > * {
+  border-top: 1px solid #3f3f46;
+}
+
+/* Vertical rules between columns (slightly brighter than horizontal) */
+.dt-zinc-wrap table.dataTable thead > tr > th:not(:last-child),
+.dt-zinc-wrap table.dataTable thead > tr > td:not(:last-child),
+.dt-zinc-wrap table.dataTable tbody > tr > td:not(:last-child) {
+  border-right: 1px solid #64748b;
+}
+
+/* Sort / reorder affordance — default theme uses very faint chevrons */
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-asc .dt-column-order:before,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-asc .dt-column-order:after,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-desc .dt-column-order:before,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-desc .dt-column-order:after,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-ordering-asc .dt-column-order:before,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-ordering-asc .dt-column-order:after,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-ordering-desc .dt-column-order:before,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-ordering-desc .dt-column-order:after {
+  opacity: 0.5;
+  color: #a1a1aa;
+}
+
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-ordering-asc .dt-column-order:before,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-ordering-desc .dt-column-order:after {
+  opacity: 1;
+  color: #c4b5fd;
+}
+
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-asc,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-desc {
+  cursor: pointer;
+}
+
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-asc:hover,
+.dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-desc:hover {
+  background: #3f3f46;
+}
+
+/* Paging — visible buttons instead of transparent-on-black */
+.dt-zinc-wrap div.dt-container .dt-paging .dt-paging-button {
+  border: 1px solid #52525b !important;
+  border-radius: 0.375rem;
+  color: #e4e4e7 !important;
+  background: #18181b !important;
+}
+
+.dt-zinc-wrap div.dt-container .dt-paging .dt-paging-button:hover:not(.disabled) {
+  border-color: #71717a !important;
+  background: #27272a !important;
+  color: #fafafa !important;
+}
+
+.dt-zinc-wrap div.dt-container .dt-paging .dt-paging-button.current {
+  border-color: #7c3aed !important;
+  background: rgba(124, 58, 237, 0.2) !important;
+  color: #ede9fe !important;
+}
+
+.dt-zinc-wrap div.dt-container .dt-paging .dt-paging-button.disabled {
+  opacity: 0.35;
+  border-color: #3f3f46 !important;
+}
+
+.dt-zinc-wrap div.dt-container div.dt-layout-row:not(.dt-layout-table) {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #3f3f46;
+  margin-bottom: 0.5rem;
+}
+
+/* Role matrix — grouped header + compact Yes */
+.dt-zinc-wrap table.dataTable thead > tr > th.rbp-role-banner {
+  text-align: center;
+  font-weight: 600;
+  color: #e9d5ff;
+  background: #3f3f46;
+}
+
+.dt-zinc-wrap table.dataTable thead > tr > th.rbp-dim-long {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: #a1a1aa;
+  line-height: 1.25;
+}
+
+.dt-zinc-wrap table.dataTable thead > tr > th.rbp-dim-corner {
+  vertical-align: middle;
+}
+
+.dt-zinc-wrap .rbp-check {
+  display: inline-block;
+  color: #6ee7b7;
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1;
+}

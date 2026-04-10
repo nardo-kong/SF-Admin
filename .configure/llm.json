@@ -1,0 +1,7 @@
+{
+  "base_url": "http://127.0.0.1:38888/v1",
+  "model": "qwen3.5-0.8b-mlx",
+  "api_key": "lm-studio",
+  "timeout_sec": 300,
+  "system_prompt": "You help the user explore and reason about SAP SuccessFactors permission group data. They can extract permission groups from the app and view tables in the UI. Answer clearly and practically; suggest next steps when useful."
+}

@@ -1,0 +1,7 @@
+This project previously extracts secruity group information into an excel spreadsheet using the url, username and password provided. 
+
+I want to turn it into a web based application for reviewing and exporting those configration and data from successfactors.
+1. Build a login function that accepts the base SF URL, Username and Password to be used as creditial for this application as well as successfactors.  pre-populate the files using the value in the code.
+2. once login the user should be presented with a screen similar to most AI applications.(check out manus and openclaw webui) where the left sidebar contains previous conversations (stored on disk as md files) as well as a + new session button at the top.  The main field of the screen should be an AI Chat style screen same as what we see in openclaw
+3. the chat window should be connected to an AI using LLM which is configurable via a json file in a .configure directory of the project tree.
+4. initialise the chat windoe with a message to the user to welcome the user and present some preconfigured options.  first option will be "1. extract group permissions table" .. if user reply indicate they want this option then the code in the existing project should be run to extract the configuration and data. This data should first be saved in a working file in a "workplace" directory for accesslater.  It should also be displayed in the main window formatted with a markdown table.  The user then should be offered an option to export this data into an excel spreadsheet. 
