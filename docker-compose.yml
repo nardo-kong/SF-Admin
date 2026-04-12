@@ -1,0 +1,18 @@
+services:
+  sf-admin:
+    build: .
+    image: sf-admin:local
+    ports:
+      - "8000:8000"
+    environment:
+      SFADMIN_SECRET: ${SFADMIN_SECRET:-dev-change-me-in-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    volumes:
+      - ./.configure:/app/.configure:ro
+      - sfadmin-workplace:/app/workplace
+      - sfadmin-conversations:/app/conversations
+
+volumes:
+  sfadmin-workplace:
+  sfadmin-conversations:

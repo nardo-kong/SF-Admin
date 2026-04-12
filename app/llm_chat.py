@@ -1,17 +1,20 @@
-"""Chat completion against a local OpenAI-compatible LLM server (LM Studio, MLX, etc.)."""
+"""Chat completion via OpenRouter (OpenAI-compatible API)."""
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlparse
 
-import requests
 from openai import (
     APIConnectionError,
+    APIStatusError,
     APITimeoutError,
     AuthenticationError,
     BadRequestError,
     OpenAI,
+    RateLimitError,
 )
 
 from app.llm_config import load_llm_settings, resolve_api_key
@@ -19,16 +22,36 @@ from app.logging_config import get_logger
 
 logger = get_logger("app.llm")
 
-DEFAULT_BASE_URL = "http://127.0.0.1:1234/v1"
-DEFAULT_MODEL = "qwen3.5-0.8b-mlx"
+DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_MODEL = "google/gemma-4-31b-it"
+
+
+def _parsed_host(url: str) -> str:
+    try:
+        return (urlparse(url).hostname or "").lower()
+    except Exception:
+        return ""
+
+
+def _is_openrouter_base(url: str) -> bool:
+    h = _parsed_host(url)
+    return h == "openrouter.ai" or h.endswith(".openrouter.ai")
 
 
 def _is_allowed_llm_base(url: str) -> bool:
-    """Allow loopback and RFC1918 hosts so a LAN MLX / LM Studio box is permitted."""
+    """Allow loopback / RFC1918 (legacy local servers) or HTTPS OpenRouter only."""
 
     try:
-        host = (urlparse(url).hostname or "").lower()
+        p = urlparse(url)
+        scheme = (p.scheme or "").lower()
+        host = (p.hostname or "").lower()
     except Exception:
+        return False
+
+    if _is_openrouter_base(url):
+        return scheme == "https"
+
+    if scheme not in ("http", "https"):
         return False
     if host in ("localhost", "127.0.0.1", "0.0.0.0"):
         return True
@@ -47,114 +70,52 @@ def _is_allowed_llm_base(url: str) -> bool:
     return False
 
 
-def _openai_base_to_origin(base_url: str) -> str:
-    """``http://host:port/v1`` → ``http://host:port`` for LM Studio's REST API."""
+def _normalize_openrouter_api_key(api_key: str) -> str:
+    """OpenRouter keys are ``sk-or-v1-…``; some UIs only show the ``v1-…`` suffix."""
 
-    u = base_url.rstrip("/")
-    if u.lower().endswith("/v1"):
-        u = u[:-3]
-    return u.rstrip("/")
-
-
-def _first_loaded_chat_model_from_rest(origin: str, api_key: str, timeout: float) -> str | None:
-    """Use LM Studio ``GET /api/v0/models`` (``state: loaded``), not OpenAI ``/v1/models`` order."""
-
-    url = f"{origin}/api/v0/models"
-    headers: dict[str, str] = {}
-    if api_key.strip():
-        headers["Authorization"] = f"Bearer {api_key.strip()}"
-
-    try:
-        r = requests.get(url, headers=headers, timeout=timeout)
-        r.raise_for_status()
-        payload = r.json()
-    except Exception as e:
-        logger.warning("lmstudio_rest_models_failed", url=url, error=str(e))
-        return None
-
-    items = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(items, list):
-        return None
-
-    loaded = [
-        x
-        for x in items
-        if isinstance(x, dict)
-        and str(x.get("state", "")).lower() == "loaded"
-        and isinstance(x.get("id"), str)
-        and x["id"].strip()
-    ]
-    if not loaded:
-        return None
-
-    def _pick(preferred_type: str) -> str | None:
-        for x in loaded:
-            if str(x.get("type", "")).lower() == preferred_type:
-                return str(x["id"]).strip()
-        return None
-
-    for t in ("llm", "vlm"):
-        mid = _pick(t)
-        if mid:
-            logger.info("llm_model_from_lmstudio_loaded_state", model=mid, model_type=t)
-            return mid
-
-    for x in loaded:
-        if str(x.get("type", "")).lower() == "embeddings":
-            continue
-        mid = str(x["id"]).strip()
-        logger.info("llm_model_from_lmstudio_loaded_state", model=mid, model_type=x.get("type"))
-        return mid
-
-    return None
+    k = api_key.strip()
+    if k.startswith("sk-or-"):
+        return k
+    if k.startswith("v1-"):
+        return f"sk-or-{k}"
+    return k
 
 
-def _first_listed_model_id(client: OpenAI) -> str | None:
-    """First entry from OpenAI-compatible ``/v1/models`` (arbitrary order; not “loaded in UI”)."""
-
-    try:
-        lst = client.models.list()
-        if lst.data:
-            mid = lst.data[0].id
-            logger.info("llm_model_from_openai_models_first_entry", model=mid)
-            return mid
-    except Exception as e:
-        logger.warning("llm_models_list_failed", error=str(e))
-    return None
-
-
-def _resolve_effective_model(
-    client: OpenAI,
-    configured: str,
+def _openai_client(
+    settings: dict[str, Any],
     *,
-    base_url: str,
     api_key: str,
+    base_url: str,
     timeout: float,
-) -> str:
-    if configured.strip().lower() != "auto":
-        return configured.strip()
+) -> OpenAI:
+    if _is_openrouter_base(base_url):
+        api_key = _normalize_openrouter_api_key(api_key)
+    kwargs: dict[str, Any] = {"api_key": api_key, "base_url": base_url, "timeout": timeout}
+    if _is_openrouter_base(base_url):
+        headers: dict[str, str] = {"X-OpenRouter-Title": "SF Admin"}
+        ref = settings.get("openrouter_http_referer")
+        if isinstance(ref, str) and ref.strip():
+            headers["HTTP-Referer"] = ref.strip()
+        title = settings.get("openrouter_title")
+        if isinstance(title, str) and title.strip():
+            headers["X-OpenRouter-Title"] = title.strip()
+        kwargs["default_headers"] = headers
+    return OpenAI(**kwargs)
 
-    origin = _openai_base_to_origin(base_url)
-    rest_timeout = min(float(timeout), 30.0)
-    loaded = _first_loaded_chat_model_from_rest(origin, api_key, rest_timeout)
-    if loaded:
-        return loaded
 
-    first = _first_listed_model_id(client)
-    if not first:
-        raise ValueError(
-            "**LM Studio:** could not resolve `model: \"auto\"`. Load a chat model in LM Studio, "
-            "start **Local Server**, or set `\"model\"` to the exact id from the UI "
-            f"(e.g. `{DEFAULT_MODEL}`). If `/api/v0/models` is unavailable, "
-            "`auto` falls back to the **first** entry of `/v1/models`, which is **not** "
-            "the model selected in the Load tab."
-        )
-    logger.warning(
-        "llm_auto_fallback_openai_models_first",
-        model=first,
-        hint="Prefer explicit model id or ensure GET /api/v0/models returns state=loaded",
-    )
-    return first
+def _primary_and_fallback_models(settings: dict[str, Any]) -> tuple[str, str | None]:
+    raw_p = settings.get("model")
+    if isinstance(raw_p, str) and raw_p.strip():
+        primary = raw_p.strip()
+    else:
+        primary = DEFAULT_MODEL
+
+    raw_f = settings.get("fallback_model")
+    if isinstance(raw_f, str) and raw_f.strip():
+        fb = raw_f.strip()
+        if fb != primary:
+            return primary, fb
+    return primary, None
 
 
 def _model_mismatch_bad_request(exc: BadRequestError) -> bool:
@@ -162,13 +123,27 @@ def _model_mismatch_bad_request(exc: BadRequestError) -> bool:
     return "model_not_found" in body or "invalid model" in body.lower()
 
 
+def _bad_request_suggests_rate_or_free_tier(exc: BadRequestError) -> bool:
+    s = str(exc).lower()
+    return any(
+        needle in s
+        for needle in (
+            "rate",
+            "too many requests",
+            "quota",
+            "insufficient",
+            "free model",
+            "capacity",
+            "overload",
+        )
+    )
+
+
 def _build_messages(
     system: str,
     history: list[dict[str, str]],
     user_message: str,
 ) -> list[dict[str, Any]]:
-    """Single ``user`` message: system + transcript + latest query (Qwen / LM Studio Jinja safe)."""
-
     parts: list[str] = [
         system.strip(),
         "",
@@ -189,33 +164,62 @@ def _build_messages(
     return [{"role": "user", "content": blob}]
 
 
-def run_chat_completion(
+_TOOL_FOLLOWUP_USER = (
+    "The messages above include JSON from local data tools. Answer the user's question "
+    "(from the first user message in this chat) using only that information. "
+    "If you need more local data, call tools again."
+)
+
+
+def _not_configured_message() -> str:
+    return (
+        "The AI assistant is not configured: set `api_key` in `.configure/llm.local.json` "
+        "with your [OpenRouter](https://openrouter.ai/) API key, or set the `LLM_API_KEY` "
+        "environment variable."
+    )
+
+
+def _auth_failed_message() -> str:
+    return (
+        "OpenRouter rejected the request (401). Check that your API key is valid and "
+        "set in `.configure/llm.local.json` (`api_key`) or `LLM_API_KEY`."
+    )
+
+
+def _connection_failed_message(base_url: str, model: str, e: Exception) -> str:
+    return (
+        f"**Could not reach the LLM API** (`{base_url}`).\n\n"
+        "Check network access and `base_url` in `.configure/llm.json`. "
+        f"Configured model: `{model}`.\n\n"
+        f"Details: `{e!s}`"
+    )
+
+
+def run_chat_completion_with_tools(
     history: list[dict[str, str]],
     user_message: str,
     *,
     system_extra: str | None = None,
+    tools: list[dict[str, Any]],
+    tool_runner: Callable[[str, dict[str, Any]], str],
+    max_tool_rounds: int = 6,
 ) -> str:
+    """Chat with OpenAI-style tools; falls back to single-blob completion if the server rejects tools."""
+
     settings = load_llm_settings()
     api_key = resolve_api_key(settings)
     if not api_key:
         logger.warning("llm_not_configured")
-        return (
-            "The AI assistant is not configured: set `api_key` in `.configure/llm.local.json` "
-            "(LM Studio accepts any non-empty string, e.g. `lm-studio`) or set `LLM_API_KEY`."
-        )
+        return _not_configured_message()
 
     base_url = str(settings.get("base_url") or DEFAULT_BASE_URL).strip()
     if not _is_allowed_llm_base(base_url):
         return (
-            "**LLM config:** `base_url` must use **localhost** or a **private LAN** address "
-            f"(e.g. `192.168.x.x`). Current value: `{base_url}`"
+            "**LLM config:** `base_url` must be **https://openrouter.ai/api/v1** or a **localhost** / "
+            f"**private LAN** OpenAI-compatible server. Current value: `{base_url}`"
         )
 
-    model_cfg = settings.get("model")
-    if model_cfg is None or (isinstance(model_cfg, str) and not model_cfg.strip()):
-        model_cfg = DEFAULT_MODEL
-    else:
-        model_cfg = str(model_cfg).strip()
+    primary, fallback_m = _primary_and_fallback_models(settings)
     timeout = float(settings.get("timeout_sec") or 120)
 
     system = settings.get("system_prompt") or (
@@ -226,42 +230,219 @@ def run_chat_completion(
     if system_extra:
         system = f"{system}\n\n{system_extra}"
 
-    client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout)
+    client = _openai_client(settings, api_key=api_key, base_url=base_url, timeout=timeout)
+
+    msgs: list[dict[str, Any]] = list(_build_messages(system, history, user_message))
+    eff_model = primary
+
+    def _create(extra: dict[str, Any] | None = None) -> Any:
+        nonlocal eff_model
+        kwargs: dict[str, Any] = {"model": eff_model, "messages": msgs}
+        if extra:
+            kwargs.update(extra)
+        try:
+            return client.chat.completions.create(**kwargs)
+        except RateLimitError:
+            if fallback_m and eff_model != fallback_m:
+                eff_model = fallback_m
+                kwargs["model"] = eff_model
+                return client.chat.completions.create(**kwargs)
+            raise
+        except APIStatusError as e:
+            if (
+                fallback_m
+                and eff_model != fallback_m
+                and e.status_code in (402, 429)
+            ):
+                eff_model = fallback_m
+                kwargs["model"] = eff_model
+                return client.chat.completions.create(**kwargs)
+            raise
+        except BadRequestError as e:
+            if fallback_m and eff_model != fallback_m and (
+                _model_mismatch_bad_request(e)
+                or _bad_request_suggests_rate_or_free_tier(e)
+            ):
+                eff_model = fallback_m
+                kwargs["model"] = eff_model
+                return client.chat.completions.create(**kwargs)
+            raise
 
     try:
-        effective_model = _resolve_effective_model(
-            client,
-            model_cfg,
-            base_url=base_url,
-            api_key=api_key,
-            timeout=timeout,
+        try:
+            resp = _create({"tools": tools, "tool_choice": "auto"})
+        except BadRequestError as e:
+            err_s = str(e).lower()
+            if (
+                "tool" in err_s
+                or "function" in err_s
+                or "invalid" in err_s
+                or "jinja" in err_s
+                or "prompt template" in err_s
+                or "no user query" in err_s
+            ):
+                logger.warning("llm_tools_unsupported_fallback", error=str(e)[:500])
+                return run_chat_completion(history, user_message, system_extra=system_extra)
+            raise
+
+        for _ in range(max_tool_rounds):
+            if not resp.choices:
+                return "The model returned no choices."
+            choice = resp.choices[0]
+            msg = choice.message
+            tcalls = getattr(msg, "tool_calls", None)
+            if not tcalls:
+                return (msg.content or "").strip() or "The model returned an empty response."
+
+            assistant_entry: dict[str, Any] = {
+                "role": "assistant",
+                "content": msg.content,
+                "tool_calls": [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments or "{}",
+                        },
+                    }
+                    for tc in tcalls
+                ],
+            }
+            msgs.append(assistant_entry)
+
+            for tc in tcalls:
+                try:
+                    args = json.loads(tc.function.arguments or "{}")
+                    if not isinstance(args, dict):
+                        args = {}
+                except json.JSONDecodeError:
+                    args = {}
+                out = tool_runner(tc.function.name, args)
+                msgs.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": out,
+                    }
+                )
+
+            msgs.append({"role": "user", "content": _TOOL_FOLLOWUP_USER})
+
+            try:
+                resp = _create({"tools": tools, "tool_choice": "auto"})
+            except BadRequestError as e:
+                err_s = str(e).lower()
+                if "jinja" in err_s or "no user query" in err_s or "prompt template" in err_s:
+                    logger.warning("llm_tool_round_template_retry", error=str(e)[:400])
+                    msgs.pop()
+                    msgs.append(
+                        {
+                            "role": "user",
+                            "content": "Continue: reply to the user using the tool output JSON above.",
+                        }
+                    )
+                    try:
+                        resp = _create({"tools": tools, "tool_choice": "auto"})
+                    except BadRequestError as e2:
+                        logger.error("llm_tool_round_failed", error=str(e2), exc_info=True)
+                        return (
+                            "**The model rejected the follow-up message after tool use.**\n\n"
+                            "Try asking again without tools, or shorten the export context.\n\n"
+                            f"Details: `{e2!s}`"
+                        )
+                else:
+                    logger.error("llm_tool_round_failed", error=str(e), exc_info=True)
+                    return f"**LLM error during tool use:** `{e!s}`"
+
+        return "**Tool loop limit reached.** Try a narrower question or re-export with a smaller dataset."
+    except AuthenticationError:
+        logger.error("llm_auth_failed", exc_info=True)
+        return _auth_failed_message()
+    except (APIConnectionError, APITimeoutError) as e:
+        logger.error("llm_connection_failed", base_url=base_url, error=str(e), exc_info=True)
+        return _connection_failed_message(base_url, primary, e)
+    except BadRequestError as e:
+        err_s = str(e)
+        el = err_s.lower()
+        if "jinja" in el or "prompt template" in el or "no user query" in el:
+            logger.warning("llm_template_outer_fallback", error=err_s[:800])
+            return run_chat_completion(history, user_message, system_extra=system_extra)
+        raise
+
+
+def run_chat_completion(
+    history: list[dict[str, str]],
+    user_message: str,
+    *,
+    system_extra: str | None = None,
+) -> str:
+    settings = load_llm_settings()
+    api_key = resolve_api_key(settings)
+    if not api_key:
+        logger.warning("llm_not_configured")
+        return _not_configured_message()
+
+    base_url = str(settings.get("base_url") or DEFAULT_BASE_URL).strip()
+    if not _is_allowed_llm_base(base_url):
+        return (
+            "**LLM config:** `base_url` must be **https://openrouter.ai/api/v1** or a **localhost** / "
+            f"**private LAN** OpenAI-compatible server. Current value: `{base_url}`"
         )
-    except ValueError as e:
-        return str(e)
+
+    primary, fallback_m = _primary_and_fallback_models(settings)
+    timeout = float(settings.get("timeout_sec") or 120)
+
+    system = settings.get("system_prompt") or (
+        "You help review SAP SuccessFactors permission group data. "
+        "The user can extract permission groups by choosing option 1 or asking to extract. "
+        "Be concise and practical."
+    )
+    if system_extra:
+        system = f"{system}\n\n{system_extra}"
+
+    client = _openai_client(settings, api_key=api_key, base_url=base_url, timeout=timeout)
 
     msgs = _build_messages(system, history, user_message)
     logger.debug(
         "llm_request",
-        model=effective_model,
+        model=primary,
         history_len=len(history),
     )
-    try:
+    eff_model = primary
+
+    def _do_create() -> Any:
+        nonlocal eff_model
         try:
-            resp = client.chat.completions.create(model=effective_model, messages=msgs)
+            return client.chat.completions.create(model=eff_model, messages=msgs)
+        except RateLimitError:
+            if fallback_m and eff_model != fallback_m:
+                eff_model = fallback_m
+                logger.info("llm_fallback_after_rate_limit", model=eff_model)
+                return client.chat.completions.create(model=eff_model, messages=msgs)
+            raise
+        except APIStatusError as e:
+            if fallback_m and eff_model != fallback_m and e.status_code in (402, 429):
+                eff_model = fallback_m
+                logger.info("llm_fallback_after_status", status=e.status_code, model=eff_model)
+                return client.chat.completions.create(model=eff_model, messages=msgs)
+            raise
         except BadRequestError as e:
-            if _model_mismatch_bad_request(e):
-                fallback = _first_listed_model_id(client)
-                if fallback and fallback != effective_model:
-                    logger.info(
-                        "llm_model_retry_after_mismatch",
-                        previous=effective_model,
-                        fallback=fallback,
-                    )
-                    resp = client.chat.completions.create(model=fallback, messages=msgs)
-                else:
-                    raise
-            else:
-                raise
+            if fallback_m and eff_model != fallback_m and (
+                _model_mismatch_bad_request(e)
+                or _bad_request_suggests_rate_or_free_tier(e)
+            ):
+                eff_model = fallback_m
+                logger.info(
+                    "llm_fallback_after_bad_request",
+                    model=eff_model,
+                    error=str(e)[:300],
+                )
+                return client.chat.completions.create(model=eff_model, messages=msgs)
+            raise
+
+    try:
+        resp = _do_create()
         choice = resp.choices[0]
         content = (choice.message.content or "").strip()
         logger.debug("llm_response", content_length=len(content))
@@ -271,18 +452,10 @@ def run_chat_completion(
         return "The model returned an empty response."
     except AuthenticationError as e:
         logger.error("llm_auth_failed", error=str(e), exc_info=True)
-        return (
-            "LM Studio rejected the request (401). Set `api_key` in `.configure/llm.local.json` "
-            "to any non-empty string (e.g. `lm-studio`); the local server usually ignores it."
-        )
+        return _auth_failed_message()
     except (APIConnectionError, APITimeoutError) as e:
         logger.error("llm_connection_failed", base_url=base_url, error=str(e), exc_info=True)
-        return (
-            f"**Could not reach the LLM server** (`{base_url}`).\n\n"
-            "Ensure the OpenAI-compatible server is running on the host/port in `.configure/llm.json` "
-            f"(model `{model_cfg}`). Test with: `curl {base_url.rstrip('/')}/models`.\n\n"
-            f"Details: `{e!s}`"
-        )
+        return _connection_failed_message(base_url, primary, e)
     except BadRequestError as e:
         err_s = str(e)
         if (
@@ -290,14 +463,10 @@ def run_chat_completion(
             or "prompt template" in err_s.lower()
             or "no user query" in err_s.lower()
         ):
-            logger.error("llm_lmstudio_jinja_failed", error=err_s[:1200])
+            logger.error("llm_template_rejected", error=err_s[:1200])
             return (
-                "**LM Studio rejected the prompt (Jinja template).**\n\n"
-                "This app sends a **single user message** to avoid common Qwen 3.5 template bugs. "
-                "If you still see this:\n\n"
-                "1. **Update LM Studio** to the latest build.\n"
-                "2. In **My Models** → your model → **Prompt Template**, try a community preset.\n"
-                "3. See [LM Studio bug tracker](https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues?q=No+user+query).\n\n"
+                "**The model rejected the prompt format.**\n\n"
+                "Try a different model in `.configure/llm.json` or contact support.\n\n"
                 f"Details: `{err_s[:400]}{'…' if len(err_s) > 400 else ''}`"
             )
         logger.error("llm_bad_request", error=err_s, exc_info=True)

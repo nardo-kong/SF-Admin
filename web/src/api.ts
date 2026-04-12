@@ -40,8 +40,18 @@ export type ChatMessage = {
       json: string
       excel: string
       row_count: number
+      digest?: string | null
+      audit?: string | null
     }
   } | null
+}
+
+export type WorkplaceExportItem = {
+  json: string
+  kind: string
+  digest: string | null
+  audit: string | null
+  sizeBytes: number
 }
 
 export type SessionListItem = {
@@ -61,6 +71,19 @@ export async function authMe(): Promise<boolean> {
   if (!r.ok) return false
   const d = await r.json()
   return Boolean(d.authenticated)
+}
+
+export type LlmInfo = {
+  origin: string
+  model: string
+  /** Present when a distinct failover model is configured. */
+  fallback_model?: string
+}
+
+/** OpenAI-compatible LLM host + model from server config (after login). */
+export async function fetchLlmInfo(): Promise<LlmInfo> {
+  const r = await fetch('/api/llm/info', { credentials: 'include' })
+  return assertOkJson<LlmInfo>(r, 'LLM info failed')
 }
 
 export async function login(body: {
@@ -145,20 +168,44 @@ export async function deleteSession(sessionId: string): Promise<void> {
   await assertOkJson<{ status: string }>(r, 'Delete session failed')
 }
 
+export type SendMessageOptions = {
+  signal?: AbortSignal
+  /** When set, the model is grounded on this workplace JSON basename. Omit for auto (latest). */
+  active_export?: { kind?: string | null; json_basename?: string | null }
+  /** Required for chat-triggered permission group extract (option 1 / “extract …”). */
+  allow_live_sf?: boolean
+}
+
 export async function sendMessage(
   sessionId: string,
   content: string,
-  options?: { signal?: AbortSignal },
+  options?: SendMessageOptions,
 ): Promise<ChatMessage[]> {
+  const body: Record<string, unknown> = {
+    content,
+    allow_live_sf: Boolean(options?.allow_live_sf),
+  }
+  if (options?.active_export && options.active_export.json_basename) {
+    body.active_export = {
+      json_basename: options.active_export.json_basename,
+      kind: options.active_export.kind ?? null,
+    }
+  }
   const r = await fetch(`/api/sessions/${sessionId}/messages`, {
     method: 'POST',
     credentials: 'include',
     headers: jsonHeaders,
-    body: JSON.stringify({ content }),
+    body: JSON.stringify(body),
     signal: options?.signal,
   })
   const d = await assertOkJson<{ messages: ChatMessage[] }>(r, r.statusText)
   return d.messages
+}
+
+export async function listWorkplaceExports(): Promise<WorkplaceExportItem[]> {
+  const r = await fetch('/api/workplace/exports', { credentials: 'include' })
+  const d = await assertOkJson<{ exports: WorkplaceExportItem[] }>(r, 'List exports failed')
+  return d.exports
 }
 
 export function excelDownloadUrl(filename: string): string {
@@ -178,6 +225,8 @@ export async function fetchExportJson(filename: string): Promise<unknown> {
 export type PermissionGroupExportResponse = {
   json: string
   excel: string
+  digest?: string | null
+  audit?: string | null
   row_count: number
   exportedAt: string | null
 }
@@ -198,6 +247,8 @@ export async function runPermissionGroupExport(
 export type RbpMatrixExportResponse = {
   json: string
   excel: string
+  digest?: string | null
+  audit?: string | null
   row_count: number
   exportedAt: string | null
 }

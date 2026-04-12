@@ -1,0 +1,22 @@
+.git
+.github
+.cursor
+**/__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+.venv
+venv
+env
+.DS_Store
+
+web/node_modules
+web/dist
+
+# Local secrets and overrides (mount at runtime if needed)
+.configure/llm.local.json
+.env
+.env.local
+
+# Large sample data not required for the image
+data

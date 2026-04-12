@@ -11,6 +11,8 @@ import 'datatables.net-dt/css/dataTables.dataTables.css'
 
 type Row = Record<string, string>
 
+const EMPTY_DT_ROWS: Row[] = []
+
 const DT2_LAYOUT: NonNullable<Config['layout']> = {
   topStart: 'pageLength',
   topEnd: 'search',
@@ -151,6 +153,7 @@ export function RoleMatrixDataTable({
 }) {
   const tableRef = useRef<HTMLTableElement>(null)
   const apiRef = useRef<Api<Row> | null>(null)
+  const dataForTable = data.length === 0 ? EMPTY_DT_ROWS : data
 
   useEffect(() => {
     const el = tableRef.current
@@ -159,14 +162,14 @@ export function RoleMatrixDataTable({
     destroyIfInitialised(el)
     apiRef.current = null
 
-    const api = new DataTable(el, buildConfig(el, columns, data, pageLength)) as Api<Row>
+    const api = new DataTable(el, buildConfig(el, columns, dataForTable, pageLength)) as Api<Row>
     apiRef.current = api
 
     return () => {
       destroyIfInitialised(el)
       apiRef.current = null
     }
-  }, [columns, data, pageLength])
+  }, [columns, dataForTable, pageLength])
 
   return (
     <div className="dt-zinc-wrap w-full overflow-x-auto text-sm">

@@ -8,6 +8,7 @@ import os
 import re
 import time
 from typing import Annotated, Any
+from urllib.parse import urlparse
 
 import requests
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -27,7 +28,17 @@ from app.exceptions import (
     SessionError,
     ValidationError,
 )
-from app.llm_chat import run_chat_completion
+from app.export_context import (
+    build_system_extra,
+    export_tools_schema,
+    is_allowed_export_basename,
+    list_local_exports,
+    resolve_json_basename,
+    run_export_tool,
+)
+from app.export_derived import write_derived_for_export
+from app.llm_chat import DEFAULT_BASE_URL, DEFAULT_MODEL, run_chat_completion_with_tools
+from app.llm_config import load_llm_settings
 from app.logging_config import get_logger
 from app.markdown_table import rows_to_markdown_table
 from app.paths import web_dist_dir, workplace_dir
@@ -63,11 +74,7 @@ def wants_extract(text: str) -> bool:
 
 
 def _validate_export_basename(name: str) -> None:
-    ok = re.match(r"^permission_groups_[a-zA-Z0-9_\-]+\.(json|xlsx)$", name) or re.match(
-        r"^rbp_matrix_[a-zA-Z0-9_\-]+\.(json|xlsx)$",
-        name,
-    )
-    if not ok:
+    if not is_allowed_export_basename(name):
         raise HTTPException(status_code=400, detail="Invalid file name")
 
 
@@ -89,8 +96,17 @@ class LoginBody(BaseModel):
     password: str
 
 
+class ActiveExportBody(BaseModel):
+    """Which downloaded export JSON the assistant should ground on (optional)."""
+
+    kind: str | None = None
+    json_basename: str | None = None
+
+
 class MessageBody(BaseModel):
     content: str
+    active_export: ActiveExportBody | None = None
+    allow_live_sf: bool = False
 
 
 def get_cred_session(
@@ -137,6 +153,37 @@ def auth_me(request: Request) -> dict[str, bool]:
     sid = read_session_id(raw)
     ok = get_session(sid) is not None
     return {"authenticated": ok}
+
+
+@app.get("/api/llm/info")
+def llm_info(_creds: Creds) -> dict[str, str]:
+    """Resolved LLM endpoint + model ids for UI (no secrets)."""
+
+    settings = load_llm_settings()
+    base = str(settings.get("base_url") or DEFAULT_BASE_URL).strip()
+    raw_model = settings.get("model")
+    if isinstance(raw_model, str) and raw_model.strip():
+        model_s = raw_model.strip()
+    else:
+        model_s = DEFAULT_MODEL
+    raw_fb = settings.get("fallback_model")
+    fb_s = raw_fb.strip() if isinstance(raw_fb, str) and raw_fb.strip() else None
+    try:
+        p = urlparse(base)
+        host = p.hostname or ""
+        port = p.port
+        if host and port:
+            origin = f"{host}:{port}"
+        elif host:
+            origin = host
+        else:
+            origin = base.rstrip("/").removesuffix("/v1") or "localhost"
+    except Exception:
+        origin = "localhost"
+    out: dict[str, str] = {"origin": origin, "model": model_s}
+    if fb_s and fb_s != model_s:
+        out["fallback_model"] = fb_s
+    return out
 
 
 @app.post("/api/auth/login")
@@ -284,6 +331,13 @@ def get_session_detail(session_id: str, _creds: Creds) -> dict[str, Any]:
     }
 
 
+@app.get("/api/workplace/exports")
+def list_workplace_exports(_creds: Creds) -> dict[str, Any]:
+    """Basenames of downloaded exports for chat dataset picker."""
+
+    return {"exports": list_local_exports()}
+
+
 @app.post("/api/sessions/{session_id}/export/permission-groups")
 async def export_permission_groups(session_id: str, _creds: Creds) -> dict[str, Any]:
     """Run permission group OData export without adding chat messages (for Group worksheet UI)."""
@@ -351,25 +405,31 @@ async def export_permission_groups(session_id: str, _creds: Creds) -> dict[str, 
     rows = export_result.excel_rows
     json_bn = os.path.basename(json_path)
     xlsx_bn = os.path.basename(xlsx_path)
+    digest_bn, audit_bn = write_derived_for_export(
+        json_path, "permission_groups", export_result.payload
+    )
     latest = os.path.join(wp, "latest_permission_groups.json")
+    latest_payload: dict[str, Any] = {
+        "json": json_bn,
+        "excel": xlsx_bn,
+        "exportedAt": export_result.payload.get("exportedAt"),
+        "session_id": session_id,
+    }
+    if digest_bn:
+        latest_payload["digest"] = digest_bn
+    if audit_bn:
+        latest_payload["audit"] = audit_bn
     try:
         with open(latest, "w", encoding="utf-8") as f:
-            json.dump(
-                {
-                    "json": json_bn,
-                    "excel": xlsx_bn,
-                    "exportedAt": export_result.payload.get("exportedAt"),
-                    "session_id": session_id,
-                },
-                f,
-                indent=2,
-            )
+            json.dump(latest_payload, f, indent=2)
     except OSError as e:
         logger.warning("latest_export_write_failed", error=str(e))
 
     return {
         "json": json_bn,
         "excel": xlsx_bn,
+        "digest": digest_bn,
+        "audit": audit_bn,
         "row_count": len(rows),
         "exportedAt": export_result.payload.get("exportedAt"),
     }
@@ -440,25 +500,31 @@ async def export_rbp_role_matrix(session_id: str, _creds: Creds) -> dict[str, An
     rows = export_result.payload.get("rows", [])
     json_bn = os.path.basename(json_path)
     xlsx_bn = os.path.basename(xlsx_path)
+    digest_bn, audit_bn = write_derived_for_export(
+        json_path, "rbp_matrix", export_result.payload
+    )
     latest = os.path.join(wp, "latest_rbp_matrix.json")
+    latest_payload_rbp: dict[str, Any] = {
+        "json": json_bn,
+        "excel": xlsx_bn,
+        "exportedAt": export_result.payload.get("exportedAt"),
+        "session_id": session_id,
+    }
+    if digest_bn:
+        latest_payload_rbp["digest"] = digest_bn
+    if audit_bn:
+        latest_payload_rbp["audit"] = audit_bn
     try:
         with open(latest, "w", encoding="utf-8") as f:
-            json.dump(
-                {
-                    "json": json_bn,
-                    "excel": xlsx_bn,
-                    "exportedAt": export_result.payload.get("exportedAt"),
-                    "session_id": session_id,
-                },
-                f,
-                indent=2,
-            )
+            json.dump(latest_payload_rbp, f, indent=2)
     except OSError as e:
         logger.warning("latest_rbp_write_failed", error=str(e))
 
     return {
         "json": json_bn,
         "excel": xlsx_bn,
+        "digest": digest_bn,
+        "audit": audit_bn,
         "row_count": len(rows),
         "exportedAt": export_result.payload.get("exportedAt"),
     }
@@ -475,96 +541,120 @@ async def post_message(session_id: str, body: MessageBody, _creds: Creds) -> dic
         raise HTTPException(status_code=404, detail="Session not found") from None
 
     user_text = body.content
-    reply = ""
-    meta: dict[str, Any] | None = None
 
     if wants_extract(user_text):
-        logger.info("extract_requested", session_id=session_id[:8])
-        job_progress.set_progress(
-            session_id,
-            phase="listing",
-            done=0,
-            total=0,
-            error_count=0,
-            detail="Loading permission group list from SuccessFactors…",
-        )
-        ts = time.strftime("%Y%m%d_%H%M%S")
-        base = f"permission_groups_{session_id[:8]}_{ts}"
-        wp = workplace_dir()
-        os.makedirs(wp, exist_ok=True)
-        json_path = os.path.join(wp, f"{base}.json")
-        txt_path = os.path.join(wp, f"{base}_summary.txt")
-        xlsx_path = os.path.join(wp, f"{base}.xlsx")
-
-        try:
-            def _run():
-                def cb(done: int, total: int, err_c: int) -> None:
-                    job_progress.set_progress(
-                        session_id,
-                        phase="export",
-                        done=done,
-                        total=total,
-                        error_count=err_c,
-                        detail=None,
-                    )
-
-                return run_permission_group_export(
-                    _creds.api_host,
-                    _creds.company_id,
-                    _creds.username,
-                    _creds.password,
-                    raw_json_path=json_path,
-                    raw_txt_path=txt_path,
-                    excel_out_path=xlsx_path,
-                    progress_callback=cb,
-                )
-
-            export_result = await asyncio.to_thread(_run)
-            logger.info("export_completed", row_count=len(export_result.excel_rows), error_count=export_result.error_count)
-        except Exception as e:
-            logger.error("export_failed", error=str(e), exc_info=True)
+        if not body.allow_live_sf:
             reply = (
-                f"**Extraction failed.**\n\n```\n{e!s}\n```\n\n"
-                "Check API host, company ID, and credentials."
+                "**Live SuccessFactors from chat is off.**\n\n"
+                "Enable **Allow live SuccessFactors** next to the chat box and send your extract request again, "
+                "or run **Export** from the Permission Group or Role Matrix worksheet (no toggle needed there)."
             )
             conv.append_assistant_message(session_id, reply)
         else:
-            rows = export_result.excel_rows
-            table_md = rows_to_markdown_table(rows, max_rows=50)
-            json_bn = os.path.basename(json_path)
-            xlsx_bn = os.path.basename(xlsx_path)
-            reply = (
-                f"**Extraction complete.** {len(rows)} permission groups exported.\n\n"
-                f"{table_md}\n\n"
-                f"Files saved:\n- `{json_bn}`\n- `{xlsx_bn}`\n\n"
-                "Use **Download Excel** below or call the export API when ready."
+            logger.info("extract_requested", session_id=session_id[:8])
+            job_progress.set_progress(
+                session_id,
+                phase="listing",
+                done=0,
+                total=0,
+                error_count=0,
+                detail="Loading permission group list from SuccessFactors…",
             )
-            meta = {
-                "export": {
-                    "json": json_bn,
-                    "excel": xlsx_bn,
-                    "row_count": len(rows),
-                }
-            }
-            conv.append_assistant_message(session_id, reply, meta)
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            base = f"permission_groups_{session_id[:8]}_{ts}"
+            wp = workplace_dir()
+            os.makedirs(wp, exist_ok=True)
+            json_path = os.path.join(wp, f"{base}.json")
+            txt_path = os.path.join(wp, f"{base}_summary.txt")
+            xlsx_path = os.path.join(wp, f"{base}.xlsx")
 
-            latest = os.path.join(wp, "latest_permission_groups.json")
             try:
-                with open(latest, "w", encoding="utf-8") as f:
-                    json.dump(
-                        {
+                def _run():
+                    def cb(done: int, total: int, err_c: int) -> None:
+                        job_progress.set_progress(
+                            session_id,
+                            phase="export",
+                            done=done,
+                            total=total,
+                            error_count=err_c,
+                            detail=None,
+                        )
+
+                    return run_permission_group_export(
+                        _creds.api_host,
+                        _creds.company_id,
+                        _creds.username,
+                        _creds.password,
+                        raw_json_path=json_path,
+                        raw_txt_path=txt_path,
+                        excel_out_path=xlsx_path,
+                        progress_callback=cb,
+                    )
+
+                export_result = await asyncio.to_thread(_run)
+                logger.info(
+                    "export_completed",
+                    row_count=len(export_result.excel_rows),
+                    error_count=export_result.error_count,
+                )
+            except Exception as e:
+                logger.error("export_failed", error=str(e), exc_info=True)
+                reply = (
+                    f"**Extraction failed.**\n\n```\n{e!s}\n```\n\n"
+                    "Check API host, company ID, and credentials."
+                )
+                conv.append_assistant_message(session_id, reply)
+            else:
+                rows = export_result.excel_rows
+                table_md = rows_to_markdown_table(rows, max_rows=50)
+                json_bn = os.path.basename(json_path)
+                xlsx_bn = os.path.basename(xlsx_path)
+                digest_bn, audit_bn = write_derived_for_export(
+                    json_path, "permission_groups", export_result.payload
+                )
+                dig_line = (
+                    f"\n- `{digest_bn}` (LLM digest)\n- `{audit_bn}` (audit)"
+                    if digest_bn and audit_bn
+                    else ""
+                )
+                reply = (
+                    f"**Extraction complete.** {len(rows)} permission groups exported.\n\n"
+                    f"{table_md}\n\n"
+                    f"Files saved:\n- `{json_bn}`\n- `{xlsx_bn}`{dig_line}\n\n"
+                    "Use **Download Excel** below or call the export API when ready."
+                )
+                conv.append_assistant_message(
+                    session_id,
+                    reply,
+                    {
+                        "export": {
                             "json": json_bn,
                             "excel": xlsx_bn,
-                            "exportedAt": export_result.payload.get("exportedAt"),
-                            "session_id": session_id,
-                        },
-                        f,
-                        indent=2,
-                    )
-            except OSError as e:
-                logger.warning("latest_export_write_failed", error=str(e))
-        finally:
-            job_progress.clear_progress(session_id)
+                            "row_count": len(rows),
+                            "digest": digest_bn,
+                            "audit": audit_bn,
+                        }
+                    },
+                )
+
+                latest = os.path.join(wp, "latest_permission_groups.json")
+                latest_chat: dict[str, Any] = {
+                    "json": json_bn,
+                    "excel": xlsx_bn,
+                    "exportedAt": export_result.payload.get("exportedAt"),
+                    "session_id": session_id,
+                }
+                if digest_bn:
+                    latest_chat["digest"] = digest_bn
+                if audit_bn:
+                    latest_chat["audit"] = audit_bn
+                try:
+                    with open(latest, "w", encoding="utf-8") as f:
+                        json.dump(latest_chat, f, indent=2)
+                except OSError as e:
+                    logger.warning("latest_export_write_failed", error=str(e))
+            finally:
+                job_progress.clear_progress(session_id)
     else:
         logger.info("llm_chat_requested", session_id=session_id[:8])
         job_progress.set_progress(
@@ -577,13 +667,35 @@ async def post_message(session_id: str, body: MessageBody, _creds: Creds) -> dic
         )
         try:
             _, msgs = conv.get_messages(session_id)
-            history: list[dict[str, str]] = []
-            for m in msgs[:-1]:
-                if m.role in ("user", "assistant") and m.content:
-                    history.append({"role": m.role, "content": m.content})
+            history = [
+                {"role": m.role, "content": m.content}
+                for m in msgs[:-1]
+                if m.role in ("user", "assistant") and m.content
+            ]
+            active = body.active_export
+            explicit = active.json_basename if active else None
+            kind_raw = active.kind if active else None
+            kind = (
+                kind_raw
+                if kind_raw in (None, "permission_groups", "rbp_matrix")
+                else None
+            )
+            resolved_json = resolve_json_basename(explicit, kind, session_id)
+            system_extra = build_system_extra(resolved_json, body.allow_live_sf)
+            tools = export_tools_schema()
+            allow_sf = body.allow_live_sf
+
+            def _tool_runner(name: str, args: dict[str, Any]) -> str:
+                return run_export_tool(name, args, allow_live_sf=allow_sf)
+
             try:
                 reply = await asyncio.to_thread(
-                    run_chat_completion, history, user_text
+                    run_chat_completion_with_tools,
+                    history,
+                    user_text,
+                    system_extra=system_extra,
+                    tools=tools,
+                    tool_runner=_tool_runner,
                 )
                 logger.info("llm_response_sent", response_length=len(reply))
             except Exception as e:

@@ -12,6 +12,9 @@ import 'datatables.net-dt/css/dataTables.dataTables.css'
 
 type Row = Record<string, string>
 
+/** Stable reference so `data={[]}` from `rows ?? []` does not retrigger effects every render. */
+const EMPTY_DT_ROWS: Row[] = []
+
 /** DataTables 2 control grid (default feature positions). */
 const DT2_LAYOUT: NonNullable<Config['layout']> = {
   topStart: 'pageLength',
@@ -104,6 +107,7 @@ export function ExcelLikeDataTable({
 }) {
   const tableRef = useRef<HTMLTableElement>(null)
   const apiRef = useRef<Api<Row> | null>(null)
+  const dataForTable = data.length === 0 ? EMPTY_DT_ROWS : data
 
   useEffect(() => {
     const el = tableRef.current
@@ -114,7 +118,7 @@ export function ExcelLikeDataTable({
 
     const api = new DataTable(
       el,
-      buildConfig(columns, data, pageLength, yesCheckmarkMinColumnIndex),
+      buildConfig(columns, dataForTable, pageLength, yesCheckmarkMinColumnIndex),
     ) as Api<Row>
     apiRef.current = api
 
@@ -122,7 +126,7 @@ export function ExcelLikeDataTable({
       destroyIfInitialised(el)
       apiRef.current = null
     }
-  }, [columns, data, pageLength, yesCheckmarkMinColumnIndex])
+  }, [columns, dataForTable, pageLength, yesCheckmarkMinColumnIndex])
 
   return (
     <div className="dt-zinc-wrap w-full overflow-x-auto text-sm">

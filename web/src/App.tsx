@@ -10,9 +10,11 @@ import {
   excelDownloadUrl,
   fetchExportJson,
   fetchJobProgress,
+  fetchLlmInfo,
   getSession,
   jsonDownloadUrl,
   listSessions,
+  listWorkplaceExports,
   login,
   logout,
   recordRequestStopped,
@@ -20,6 +22,7 @@ import {
   type ChatMessage,
   type JobProgress,
   type SessionListItem,
+  type WorkplaceExportItem,
 } from './api'
 import { DEV_LOGIN_TEST_PREFILL } from './devTestLoginPrefill'
 import { ExcelLikeDataTable } from './ExcelLikeDataTable'
@@ -111,6 +114,10 @@ function pickLatestExportFromMessages(messages: ChatMessage[]): { json: string }
     if (json) return { json }
   }
   return null
+}
+
+function chatExportStorageKey(sessionId: string) {
+  return `sfadmin_chat_export_json_${sessionId}`
 }
 
 function WorksheetTablePage({
@@ -288,6 +295,24 @@ function MessageBubble({ m }: { m: ChatMessage }) {
             >
               Download JSON
             </a>
+            {m.meta.export.digest ? (
+              <a
+                href={jsonDownloadUrl(m.meta.export.digest)}
+                className="inline-flex items-center rounded-md bg-zinc-700/80 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-600"
+                download
+              >
+                Digest
+              </a>
+            ) : null}
+            {m.meta.export.audit ? (
+              <a
+                href={jsonDownloadUrl(m.meta.export.audit)}
+                className="inline-flex items-center rounded-md bg-zinc-700/80 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-600"
+                download
+              >
+                Audit
+              </a>
+            ) : null}
             <span className="text-xs text-zinc-400 self-center">
               {m.meta.export.row_count} rows
             </span>
@@ -316,6 +341,11 @@ function ChatWorkspace({
   const [rightPanelOpen, setRightPanelOpen] = useState(true)
   const [groupSnapshot, setGroupSnapshot] = useState<GroupTableCache | null>(null)
   const [roleMatrixSnapshot, setRoleMatrixSnapshot] = useState<RoleMatrixCache | null>(null)
+  const [workplaceExports, setWorkplaceExports] = useState<WorkplaceExportItem[]>([])
+  /** Empty string = server picks latest snapshot for this session. */
+  const [chatContextJson, setChatContextJson] = useState('')
+  const [allowLiveSf, setAllowLiveSf] = useState(false)
+  const [llmSubtitle, setLlmSubtitle] = useState<string>('LLM — loading…')
   const bottomRef = useRef<HTMLDivElement>(null)
   const sendAbortRef = useRef<AbortController | null>(null)
   const exportSyncRef = useRef<{ json: string; key: string }>({ json: '', key: '' })
@@ -333,6 +363,12 @@ function ChatWorkspace({
         const data = await getSession(id)
         setSessionId(id)
         setMessages(data.messages)
+        try {
+          const raw = window.localStorage.getItem(chatExportStorageKey(id))
+          setChatContextJson(raw && typeof raw === 'string' ? raw : '')
+        } catch {
+          setChatContextJson('')
+        }
       } catch (e) {
         if (e instanceof ApiHttpError && e.status === 401) {
           onLogout()
@@ -343,6 +379,31 @@ function ChatWorkspace({
     },
     [onLogout],
   )
+
+  const refreshWorkplaceExports = useCallback(async () => {
+    try {
+      const list = await listWorkplaceExports()
+      setWorkplaceExports(list)
+    } catch (e) {
+      if (e instanceof ApiHttpError && e.status === 401) onLogout()
+    }
+  }, [onLogout])
+
+  useEffect(() => {
+    void refreshWorkplaceExports()
+  }, [refreshWorkplaceExports, sessionId])
+
+  useEffect(() => {
+    void fetchLlmInfo()
+      .then((d) => {
+        const fb = d.fallback_model ? ` → ${d.fallback_model}` : ''
+        setLlmSubtitle(`OpenRouter · ${d.origin} · ${d.model}${fb}`)
+      })
+      .catch((e) => {
+        if (e instanceof ApiHttpError && e.status === 401) onLogout()
+        else setLlmSubtitle('OpenRouter (see .configure/llm.json)')
+      })
+  }, [onLogout])
 
   useEffect(() => {
     let cancelled = false
@@ -489,9 +550,17 @@ function ChatWorkspace({
     }
     setMessages((prev) => [...prev, optimistic])
     try {
-      const next = await sendMessage(sessionId, text, { signal: ac.signal })
+      const pick = workplaceExports.find((x) => x.json === chatContextJson)
+      const next = await sendMessage(sessionId, text, {
+        signal: ac.signal,
+        allow_live_sf: allowLiveSf,
+        active_export: chatContextJson
+          ? { json_basename: chatContextJson, kind: pick?.kind }
+          : undefined,
+      })
       setMessages(next)
       await refreshSessions()
+      void refreshWorkplaceExports()
     } catch (err) {
       if (err instanceof ApiHttpError && err.status === 401) {
         onLogout()
@@ -702,6 +771,47 @@ function ChatWorkspace({
             </div>
           ) : (
             <>
+              <div className="flex flex-col gap-2 text-left">
+                <label className="text-[11px] font-medium text-zinc-500">
+                  Assistant uses downloaded data
+                  <select
+                    className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+                    value={chatContextJson}
+                    onChange={(e) => {
+                      const v = e.target.value
+                      setChatContextJson(v)
+                      if (sessionId) {
+                        try {
+                          if (v) window.localStorage.setItem(chatExportStorageKey(sessionId), v)
+                          else window.localStorage.removeItem(chatExportStorageKey(sessionId))
+                        } catch {
+                          /* ignore quota */
+                        }
+                      }
+                    }}
+                    disabled={!sessionId}
+                  >
+                    <option value="">Auto (latest export)</option>
+                    {workplaceExports.map((ex) => (
+                      <option key={ex.json} value={ex.json}>
+                        {ex.kind === 'rbp_matrix' ? 'RBP matrix' : 'Permission groups'} · {ex.json}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-snug text-zinc-400">
+                  <input
+                    type="checkbox"
+                    checked={allowLiveSf}
+                    onChange={(e) => setAllowLiveSf(e.target.checked)}
+                    className="mt-0.5 rounded border-zinc-600"
+                  />
+                  <span>
+                    Allow live SuccessFactors from chat (required for option&nbsp;1 / “extract permission groups”
+                    in this panel; worksheet Export does not need this).
+                  </span>
+                </label>
+              </div>
               <textarea
                 className="min-h-[72px] w-full resize-y rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none"
                 rows={3}
@@ -915,8 +1025,8 @@ function ChatWorkspace({
           <div className="flex shrink-0 items-start gap-2 border-b border-zinc-800 px-3 py-2 pr-14 md:pr-16">
             <div className="min-w-0">
               <p className="text-xs font-medium text-zinc-400">Assistant</p>
-              <p className="text-[11px] text-zinc-600">
-                LM Studio · 127.0.0.1:1234 · qwen3.5-0.8b-mlx
+              <p className="text-[11px] text-zinc-600 break-all" title={llmSubtitle}>
+                {llmSubtitle}
               </p>
             </div>
           </div>
@@ -930,6 +1040,9 @@ function ChatWorkspace({
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null)
+  const handleLogout = useCallback(() => {
+    setAuthed(false)
+  }, [])
 
   useEffect(() => {
     authMe().then(setAuthed)
@@ -947,5 +1060,5 @@ export default function App() {
     return <LoginScreen onDone={() => setAuthed(true)} />
   }
 
-  return <ChatWorkspace onLogout={() => setAuthed(false)} />
+  return <ChatWorkspace onLogout={handleLogout} />
 }

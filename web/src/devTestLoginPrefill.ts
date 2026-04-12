@@ -1,5 +1,9 @@
 /**
- * QA-only login pre-fill. DELETE this file and its import from App.tsx before production.
+ * QA login pre-fill. Remove or disable before shipping a public build.
+ *
+ * - Enabled when `npm run dev` runs (`import.meta.env.DEV`).
+ * - Also enabled for production bundles if `VITE_ENABLE_LOGIN_PREFILL=true`
+ *   (see `web/.env`). Override locally with `web/.env.local`.
  *
  * Parsed from SuccessFactors test login URL:
  * https://gcm10preview.sapsf.com/login?company=thehongk03T1
@@ -17,16 +21,19 @@ function parsedFromLoginUrl(loginUrl: string): { apiHost: string; companyId: str
   return { apiHost, companyId }
 }
 
-/** Only non-null in Vite development — stripped from production bundles. */
+const _prefillCredentials = {
+  ...parsedFromLoginUrl(TEST_SF_LOGIN_PAGE_URL),
+  username: 'ZV_Admin_EC_DTT_Wyman',
+  password: 'Init@0204',
+}
+
+const _prefillEnabled =
+  import.meta.env.DEV ||
+  String(import.meta.env.VITE_ENABLE_LOGIN_PREFILL ?? '').toLowerCase() === 'true'
+
 export const DEV_LOGIN_TEST_PREFILL: {
   apiHost: string
   companyId: string
   username: string
   password: string
-} | null = import.meta.env.DEV
-  ? {
-      ...parsedFromLoginUrl(TEST_SF_LOGIN_PAGE_URL),
-      username: 'ZV_Admin_EC_DTT_Wyman',
-      password: 'Init@0204',
-    }
-  : null
+} | null = _prefillEnabled ? _prefillCredentials : null

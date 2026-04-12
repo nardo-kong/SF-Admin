@@ -16,6 +16,8 @@ import { downloadTableCsv, downloadTableXlsx } from './tableExport'
 import { IconHintButton } from './ui/iconHintButton'
 import { GROUP_DT_COLUMNS } from './workbookSheetColumns'
 
+const EMPTY_GROUP_ROWS: Record<string, string>[] = []
+
 function IconArrowPath({ className }: { className?: string }) {
   return (
     <svg
@@ -204,7 +206,7 @@ export function GroupPermissionPage({
   }, [exportBusy])
 
   useEffect(() => {
-    if ((groupSnapshot?.rows ?? []).length === 0) setExportMenuOpen(false)
+    if ((groupSnapshot?.rows ?? EMPTY_GROUP_ROWS).length === 0) setExportMenuOpen(false)
   }, [groupSnapshot])
 
   const lines = exportProgressLines(exportProgress)
@@ -277,7 +279,7 @@ export function GroupPermissionPage({
     exportAbortRef.current?.abort()
   }
 
-  const tableRows = groupSnapshot?.rows ?? []
+  const tableRows = groupSnapshot?.rows ?? EMPTY_GROUP_ROWS
   const subtitle = exportBusy
     ? `${lines.title} — ${lines.sub}`
     : groupSnapshot
