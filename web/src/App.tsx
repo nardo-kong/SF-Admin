@@ -33,6 +33,7 @@ import {
 import { CleanupPage } from './configuration/CleanupPage'
 import { ComparisonPage } from './configuration/ComparisonPage'
 import { GenerationPage } from './configuration/GenerationPage'
+import { ThemeToggle } from './theme'
 
 /** IDE-style panel icons (Cursor / VS Code–like layout toggles). */
 function IconPanelLeft({ className }: { className?: string }) {
@@ -175,7 +176,10 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-zinc-950 p-6">
+    <div className="relative min-h-screen flex items-center justify-center bg-zinc-950 p-6">
+      <div className="absolute right-4 top-4">
+        <ThemeToggle />
+      </div>
       <form
         onSubmit={submit}
         className="w-full max-w-md space-y-4 rounded-xl border border-zinc-800 bg-zinc-900/80 p-8 shadow-xl"
@@ -800,7 +804,7 @@ function ChatWorkspace({
 
   return (
     <div className="flex h-screen flex-col bg-zinc-950 text-zinc-100">
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-900 px-4 py-2.5">
+      <header className="sf-shell-header flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-900 px-4 py-2.5">
         <h1 className="min-w-0 truncate text-base font-semibold tracking-tight text-zinc-100 sm:text-lg">
           SuccessFactors Administration Console
         </h1>
@@ -817,6 +821,7 @@ function ChatWorkspace({
             pressed={rightPanelOpen}
             onClick={() => setRightPanelOpen((o) => !o)}
           />
+          <ThemeToggle />
           <button
             type="button"
             onClick={() => void logout().then(onLogout)}

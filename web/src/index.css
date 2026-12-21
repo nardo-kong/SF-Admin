@@ -1,9 +1,99 @@
 @import 'tailwindcss';
 
 :root {
-  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  font-family: '72', '72full', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
   line-height: 1.5;
-  color-scheme: light dark;
+  color-scheme: light;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/*
+ * SAP Fiori Horizon light: remap the existing zinc / violet utilities so the
+ * current screens can switch appearance without rewriting every class.
+ */
+html[data-theme='light'] {
+  --color-zinc-50: #0a0a0a;
+  --color-zinc-100: #131e29;
+  --color-zinc-200: #1d2d3e;
+  --color-zinc-300: #223548;
+  --color-zinc-400: #475e75;
+  --color-zinc-500: #556b82;
+  --color-zinc-600: #6a6d70;
+  --color-zinc-700: #b3b3b3;
+  --color-zinc-800: #d9d9d9;
+  --color-zinc-900: #ffffff;
+  --color-zinc-950: #f5f6f7;
+
+  --color-violet-50: #002a5c;
+  --color-violet-100: #003e84;
+  --color-violet-200: #0054b6;
+  --color-violet-300: #0064d9;
+  --color-violet-400: #1b90ff;
+  --color-violet-500: #0064d9;
+  --color-violet-600: #0070f2;
+  --color-violet-700: #0054b6;
+  --color-violet-800: #0040a0;
+  --color-violet-900: #e8f3ff;
+  --color-violet-950: #c2e2ff;
+
+  --color-red-200: #aa0808;
+  --color-red-300: #bb0000;
+  --color-red-400: #bb0000;
+  --color-red-500: #e73c3c;
+  --color-amber-200: #a44e00;
+  --color-amber-300: #e76500;
+  --color-amber-400: #e76500;
+  --color-amber-500: #c35500;
+}
+
+html[data-theme='light'] .bg-zinc-900\/40,
+html[data-theme='light'] .bg-zinc-900\/60,
+html[data-theme='light'] .bg-zinc-900\/80,
+html[data-theme='light'] .bg-zinc-900\/90,
+html[data-theme='light'] .bg-zinc-800\/40,
+html[data-theme='light'] .bg-zinc-800\/80,
+html[data-theme='light'] .bg-zinc-800\/90,
+html[data-theme='light'] .bg-zinc-950\/80 {
+  background-color: #ffffff !important;
+}
+
+html[data-theme='light'] .bg-violet-950\/35,
+html[data-theme='light'] .bg-violet-950\/50 {
+  background-color: #e8f3ff !important;
+}
+
+html[data-theme='light'] .bg-amber-950\/40 {
+  background-color: #fef7e8 !important;
+}
+
+html[data-theme='light'] .border-amber-800\/80 {
+  border-color: #e76500 !important;
+}
+
+html[data-theme='light'] .bg-red-950\/35,
+html[data-theme='light'] .bg-red-950\/40,
+html[data-theme='light'] .bg-red-950\/60,
+html[data-theme='light'] .bg-red-950\/70 {
+  background-color: #fdeaea !important;
+}
+
+html[data-theme='light'] .text-red-200,
+html[data-theme='light'] .hover\:text-red-300:hover,
+html[data-theme='light'] .hover\:text-red-100:hover {
+  color: #aa0808 !important;
+}
+
+html[data-theme='light'] .sf-shell-header {
+  box-shadow:
+    0 0.125rem 0.25rem rgba(34, 53, 72, 0.08),
+    inset 0 -0.125rem 0 #0070f2;
+}
+
+html[data-theme='light'] .prose {
+  color: #1d2d3e;
 }
 
 body {
@@ -201,4 +291,114 @@ body {
   font-weight: 700;
   font-size: 1rem;
   line-height: 1;
+}
+
+html[data-theme='light'] .dt-zinc-wrap {
+  --dt-html-background: #f5f6f7;
+  --dt-row-stripe: 13, 30, 45;
+  --dt-row-hover: 0, 112, 242;
+  --dt-column-ordering: 0, 112, 242;
+  --dt-row-hover-alpha: 0.06;
+  --dt-row-stripe-alpha: 0.03;
+  --dt-column-ordering-alpha: 0.08;
+  --dt-row-selected: 0, 112, 242;
+  --dt-row-selected-text: 255, 255, 255;
+  --dt-row-selected-link: 232, 243, 255;
+}
+
+html[data-theme='light'] .dt-zinc-wrap .dt-container {
+  color: #1d2d3e;
+}
+
+html[data-theme='light'] .dt-zinc-wrap .dt-length,
+html[data-theme='light'] .dt-zinc-wrap .dt-search,
+html[data-theme='light'] .dt-zinc-wrap .dt-info,
+html[data-theme='light'] .dt-zinc-wrap .dt-paging {
+  color: #556b82;
+}
+
+html[data-theme='light'] .dt-zinc-wrap .dt-input,
+html[data-theme='light'] .dt-zinc-wrap .dt-select,
+html[data-theme='light'] .dt-zinc-wrap div.dt-container .dt-search input {
+  border: 1px solid #89919a;
+  background: #ffffff;
+  color: #1d2d3e;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable {
+  border: 1px solid #d9d9d9;
+  background: #ffffff;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > th,
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > td {
+  border-color: #d9d9d9;
+  border-bottom: 1px solid #d9d9d9;
+  color: #1d2d3e;
+  background: #f5f6f7;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable tbody > tr > td,
+html[data-theme='light'] .dt-zinc-wrap table.dataTable.display > tbody > tr > * {
+  border-color: #e5e5e5;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > th:not(:last-child),
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > td:not(:last-child),
+html[data-theme='light'] .dt-zinc-wrap table.dataTable tbody > tr > td:not(:last-child) {
+  border-right: 1px solid #e5e5e5;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-asc:hover,
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > th.dt-orderable-desc:hover {
+  background: #eaecee;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > th.dt-ordering-asc .dt-column-order:before,
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > th.dt-ordering-desc .dt-column-order:after {
+  color: #0070f2;
+}
+
+html[data-theme='light'] .dt-zinc-wrap div.dt-container .dt-paging .dt-paging-button {
+  border: 1px solid #d9d9d9 !important;
+  color: #1d2d3e !important;
+  background: #ffffff !important;
+}
+
+html[data-theme='light'] .dt-zinc-wrap div.dt-container .dt-paging .dt-paging-button:hover:not(.disabled) {
+  border-color: #0070f2 !important;
+  background: #e8f3ff !important;
+  color: #003e84 !important;
+}
+
+html[data-theme='light'] .dt-zinc-wrap div.dt-container .dt-paging .dt-paging-button.current {
+  border-color: #0070f2 !important;
+  background: #0070f2 !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] .dt-zinc-wrap div.dt-container div.dt-layout-row:not(.dt-layout-table) {
+  border-bottom: 1px solid #e5e5e5;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > th.rbp-role-banner {
+  color: #003e84;
+  background: #e8f3ff;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > th.rbp-dim-long {
+  color: #556b82;
+}
+
+html[data-theme='light'] .dt-zinc-wrap .rbp-check {
+  color: #256f3a;
+}
+
+html[data-theme='light'] .prose th,
+html[data-theme='light'] .prose td {
+  border-color: #d9d9d9;
+}
+
+html[data-theme='light'] .prose th {
+  background: #f5f6f7;
 }
