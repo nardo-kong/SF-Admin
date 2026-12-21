@@ -157,6 +157,44 @@ export function versionDownloadUrl(id: string): string {
   return `/api/configurations/versions/${encodeURIComponent(id)}/download`
 }
 
+export type WorkbookSheetInfo = {
+  id: string
+  title: string
+  kind: 'workbook' | 'derived'
+  row_count: number
+}
+
+export type WorkbookCatalog = {
+  version: Version
+  sheets: WorkbookSheetInfo[]
+}
+
+export type WorkbookSheet = {
+  id: string
+  title: string
+  kind: string
+  columns: { key: string; title: string }[]
+  rows: Record<string, string>[]
+  row_count: number
+  note: string | null
+  yes_from: number | null
+}
+
+export async function fetchWorkbook(versionId: string): Promise<WorkbookCatalog> {
+  const r = await fetch(`/api/configurations/versions/${encodeURIComponent(versionId)}/workbook`, {
+    credentials: 'include',
+  })
+  return assertOkJson(r, 'Failed to load workbook')
+}
+
+export async function fetchWorkbookSheet(versionId: string, sheetId: string): Promise<WorkbookSheet> {
+  const r = await fetch(
+    `/api/configurations/versions/${encodeURIComponent(versionId)}/workbook/${encodeURIComponent(sheetId)}`,
+    { credentials: 'include' },
+  )
+  return assertOkJson(r, 'Failed to load sheet')
+}
+
 export async function listSchedules(): Promise<{
   items: Schedule[]
   scheduling_available: boolean

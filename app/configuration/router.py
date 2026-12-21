@@ -28,6 +28,7 @@ from app.configuration.normalize import user_role_union
 from app.configuration.paths_util import artifact_dir
 from app.configuration.recurrence import describe_skip_policy, next_run_after
 from app.configuration.registry import types_payload, validate_components
+from app.configuration.workbook import get_workbook_sheet, list_workbook_sheets
 from app.configuration.settings import (
     OAUTH_LIVE_BLOCKER,
     cleanup_writes_enabled,
@@ -317,6 +318,36 @@ def get_version_component(
         "offset": offset,
         **extra,
     }
+
+
+@router.get("/versions/{version_id}/workbook")
+def get_version_workbook(version_id: str, creds: Creds) -> dict[str, Any]:
+    row = repo.get_version(version_id)
+    if not row or row.get("tenant_key") != tenant_of(creds):
+        raise _err(404, "version_not_found", "Version not found")
+    try:
+        snap = load_snapshot(row)
+    except ComparisonError as e:
+        raise _err(e.status, e.code, e.message) from e
+    return {
+        "version": serialize_version(row),
+        "sheets": list_workbook_sheets(snap),
+    }
+
+
+@router.get("/versions/{version_id}/workbook/{sheet_id}")
+def get_version_workbook_sheet(version_id: str, sheet_id: str, creds: Creds) -> dict[str, Any]:
+    row = repo.get_version(version_id)
+    if not row or row.get("tenant_key") != tenant_of(creds):
+        raise _err(404, "version_not_found", "Version not found")
+    try:
+        snap = load_snapshot(row)
+        sheet = get_workbook_sheet(sheet_id, serialize_version(row), snap)
+    except ComparisonError as e:
+        raise _err(e.status, e.code, e.message) from e
+    except KeyError:
+        raise _err(404, "sheet_not_found", f"Sheet {sheet_id} is not in this version") from None
+    return sheet
 
 
 @router.get("/versions/{version_id}/download")

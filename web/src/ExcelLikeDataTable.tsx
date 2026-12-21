@@ -45,6 +45,68 @@ function yesCellHtml(): string {
   return '<span class="rbp-check" title="Yes" aria-label="Yes">\u2713</span>'
 }
 
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function enumOptions(data: Row[], key: string, cap = 40): string[] | null {
+  const seen = new Set<string>()
+  for (const row of data) {
+    seen.add(row[key] ?? '')
+    if (seen.size > cap) return null
+  }
+  if (seen.size < 2) return null
+  return [...seen].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+}
+
+function attachColumnFilters(api: Api<Row>, columns: DtColumn[], data: Row[]): void {
+  const header = api.table().header() as HTMLElement | null
+  if (!header) return
+  if (header.querySelector('tr.dt-filter-row')) return
+  const filterRow = document.createElement('tr')
+  filterRow.className = 'dt-filter-row'
+  columns.forEach((col, idx) => {
+    const th = document.createElement('th')
+    th.addEventListener('click', (e) => e.stopPropagation())
+    const opts = enumOptions(data, col.data)
+    if (opts) {
+      const select = document.createElement('select')
+      select.setAttribute('aria-label', `Filter ${col.title}`)
+      const all = document.createElement('option')
+      all.value = ''
+      all.textContent = 'All'
+      select.appendChild(all)
+      for (const v of opts) {
+        const o = document.createElement('option')
+        o.value = v
+        o.textContent = v === '' ? '(blank)' : v
+        select.appendChild(o)
+      }
+      select.addEventListener('change', () => {
+        const val = select.value
+        if (!val) {
+          api.column(idx).search('').draw()
+          return
+        }
+        api.column(idx).search(`^${escapeRegex(val)}$`, true, false).draw()
+      })
+      th.appendChild(select)
+    } else {
+      const input = document.createElement('input')
+      input.type = 'search'
+      input.placeholder = 'Filter'
+      input.setAttribute('aria-label', `Filter ${col.title}`)
+      input.addEventListener('click', (e) => e.stopPropagation())
+      input.addEventListener('input', () => {
+        api.column(idx).search(input.value).draw()
+      })
+      th.appendChild(input)
+    }
+    filterRow.appendChild(th)
+  })
+  header.appendChild(filterRow)
+}
+
 function buildConfig(
   columns: DtColumn[],
   data: Row[],
@@ -67,6 +129,7 @@ function buildConfig(
       [10, 25, 50, 100, 250, 'All'],
     ],
     order: [[0, 'asc']],
+    orderCellsTop: true,
     scrollX: true,
     autoWidth: false,
     deferRender: true,
@@ -98,12 +161,14 @@ export function ExcelLikeDataTable({
   pageLength = 25,
   /** If set (e.g. 3), columns at this index and to the right render `Yes` as a checkmark. */
   yesCheckmarkMinColumnIndex,
+  columnFilters = false,
 }: {
   id: string
   columns: DtColumn[]
   data: Row[]
   pageLength?: number
   yesCheckmarkMinColumnIndex?: number
+  columnFilters?: boolean
 }) {
   const tableRef = useRef<HTMLTableElement>(null)
   const apiRef = useRef<Api<Row> | null>(null)
@@ -120,13 +185,14 @@ export function ExcelLikeDataTable({
       el,
       buildConfig(columns, dataForTable, pageLength, yesCheckmarkMinColumnIndex),
     ) as Api<Row>
+    if (columnFilters) attachColumnFilters(api, columns, dataForTable)
     apiRef.current = api
 
     return () => {
       destroyIfInitialised(el)
       apiRef.current = null
     }
-  }, [columns, dataForTable, pageLength, yesCheckmarkMinColumnIndex])
+  }, [columns, dataForTable, pageLength, yesCheckmarkMinColumnIndex, columnFilters])
 
   return (
     <div className="dt-zinc-wrap w-full overflow-x-auto text-sm">

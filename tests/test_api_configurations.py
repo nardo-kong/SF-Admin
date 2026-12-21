@@ -33,6 +33,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[cfg_router.get_creds] = lambda: creds
     monkeypatch.setattr("app.configuration.router.oauth_scheduling_available", lambda: False)
     monkeypatch.setattr("app.configuration.settings.oauth_scheduling_available", lambda: False)
+    monkeypatch.setattr("app.sf_oauth.is_enabled", lambda: False)
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
@@ -240,3 +241,73 @@ def test_legacy_auth_me_still_present(client: TestClient):
     r = client.get("/api/auth/me")
     assert r.status_code == 200
     assert "authenticated" in r.json()
+
+
+def test_workbook_browse_sheets(client: TestClient):
+    _write_version(
+        "v010_book",
+        10,
+        ["group", "role_settings", "role_assignment"],
+        {
+            "groups": [
+                {
+                    "group_id": "g1",
+                    "group_name": "HR",
+                    "static_group": True,
+                    "members": [{"user_id": "u1", "user_name": "alice", "first_name": "Alice"}],
+                    "excel_row": {"groupName": "HR", "staticOrDynamic": "Static", "userType": "Employee"},
+                }
+            ],
+            "role_settings": [
+                {
+                    "role_id": "r1",
+                    "role_name": "Admin",
+                    "permissions": [
+                        {"type": "User Permissions", "section": "General", "permission": "Login", "flags": {"view": "Yes"}}
+                    ],
+                }
+            ],
+            "assignments": [
+                {
+                    "role_id": "r1",
+                    "role_name": "Admin",
+                    "rule_id": "rule1",
+                    "status": "Active",
+                    "access_groups": [{"group_id": "g1", "group_name": "HR"}],
+                    "target_groups": [],
+                }
+            ],
+            "users": [{"user_id": "u1", "user_name": "alice", "display_name": "Alice", "group_ids": ["g1"]}],
+            "user_roles": [{"user_id": "u1", "role_id": "r1", "via_group_id": "g1", "rule_id": "rule1"}],
+            "flag_keys": ["view"],
+        },
+    )
+    cat = client.get("/api/configurations/versions/v010_book/workbook")
+    assert cat.status_code == 200
+    ids = [s["id"] for s in cat.json()["sheets"]]
+    assert ids == ["metadata", "role", "group", "settings", "members", "user_roles"]
+
+    role = client.get("/api/configurations/versions/v010_book/workbook/role")
+    assert role.status_code == 200
+    body = role.json()
+    assert body["row_count"] == 1
+    assert body["rows"][0]["role_name"] == "Admin"
+    assert body["rows"][0]["permission"] == "Login"
+
+    group = client.get("/api/configurations/versions/v010_book/workbook/group").json()
+    assert group["rows"][0]["group_id"] == "g1"
+    assert group["rows"][0]["staticOrDynamic"] == "Static"
+
+    missing = client.get("/api/configurations/versions/v010_book/workbook/nope")
+    assert missing.status_code == 404
+
+
+def test_workbook_omits_uncaptured_sheets(client: TestClient):
+    _write_version("v011_group_only", 11, ["group"], {"groups": [], "users": []})
+    cat = client.get("/api/configurations/versions/v011_group_only/workbook")
+    ids = [s["id"] for s in cat.json()["sheets"]]
+    assert "role" not in ids
+    assert "settings" not in ids
+    assert "members" in ids
+    r = client.get("/api/configurations/versions/v011_group_only/workbook/role")
+    assert r.status_code == 404

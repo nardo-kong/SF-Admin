@@ -20,6 +20,7 @@ import {
   type Version,
 } from './api'
 import { ErrorText, GhostButton, PageShell, PrimaryButton } from './ui'
+import { WorkbookViewer } from './WorkbookViewer'
 
 type ExecMode = 'now' | 'once' | 'recurring'
 type TabId = 'versions' | 'schedules'
@@ -93,6 +94,7 @@ export function GenerationPage({
   const [nextPreview, setNextPreview] = useState<string | null>(null)
   const [skipPolicy, setSkipPolicy] = useState<string | null>(null)
   const [historyFor, setHistoryFor] = useState<string | null>(null)
+  const [viewingVersionId, setViewingVersionId] = useState<string | null>(null)
 
   const handleErr = (e: unknown) => {
     if (e instanceof ApiHttpError && e.status === 401) {
@@ -245,6 +247,17 @@ export function GenerationPage({
   const historyJobs = historyFor ? jobs.filter((j) => j.schedule_id === historyFor) : []
   const liveJob = jobs.find((j) => j.id === activeJob) || jobs.find((j) => j.status === 'running' || j.status === 'queued')
 
+  if (viewingVersionId) {
+    return (
+      <WorkbookViewer
+        versionId={viewingVersionId}
+        onBack={() => setViewingVersionId(null)}
+        onCompare={onCompare}
+        onLogout={onLogout}
+      />
+    )
+  }
+
   return (
     <PageShell
       title="Configuration Generation"
@@ -339,6 +352,13 @@ export function GenerationPage({
                       <td>{formatTrigger(v.trigger)}</td>
                       <td className="capitalize">{v.status}</td>
                       <td className="space-x-3 text-right">
+                        <button
+                          type="button"
+                          className="text-violet-300 hover:text-violet-200"
+                          onClick={() => setViewingVersionId(v.id)}
+                        >
+                          View
+                        </button>
                         <a className="text-violet-300 hover:text-violet-200" href={versionDownloadUrl(v.id)} download>
                           Download
                         </a>

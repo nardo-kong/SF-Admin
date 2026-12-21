@@ -293,6 +293,27 @@ body {
   line-height: 1;
 }
 
+.dt-zinc-wrap table.dataTable thead tr.dt-filter-row th {
+  padding: 0.35rem 0.4rem;
+  font-weight: 400;
+  background: #18181b;
+  vertical-align: middle;
+}
+
+.dt-zinc-wrap table.dataTable thead tr.dt-filter-row input,
+.dt-zinc-wrap table.dataTable thead tr.dt-filter-row select {
+  width: 100%;
+  min-width: 5.5rem;
+  box-sizing: border-box;
+  border-radius: 0.375rem;
+  border: 1px solid #71717a;
+  background: #09090b;
+  color: #f4f4f5;
+  padding: 0.25rem 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
 html[data-theme='light'] .dt-zinc-wrap {
   --dt-html-background: #f5f6f7;
   --dt-row-stripe: 13, 30, 45;
@@ -392,6 +413,17 @@ html[data-theme='light'] .dt-zinc-wrap table.dataTable thead > tr > th.rbp-dim-l
 
 html[data-theme='light'] .dt-zinc-wrap .rbp-check {
   color: #256f3a;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead tr.dt-filter-row th {
+  background: #f5f6f7;
+}
+
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead tr.dt-filter-row input,
+html[data-theme='light'] .dt-zinc-wrap table.dataTable thead tr.dt-filter-row select {
+  border: 1px solid #89919a;
+  background: #ffffff;
+  color: #1d2d3e;
 }
 
 html[data-theme='light'] .prose th,
