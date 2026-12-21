@@ -20,3 +20,5 @@ web/.env.local
 
 web/node_modules/
 web/dist/
+
+.configure/sf_oauth.json

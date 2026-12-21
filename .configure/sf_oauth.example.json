@@ -1,0 +1,7 @@
+{
+  "api_host": "https://api10preview.sapsf.com",
+  "company_id": "thehongk03T3",
+  "user_id": "20006231",
+  "client_id": "<OAuth2 client API key>",
+  "private_key_path": "/absolute/path/to/certificate.pem"
+}

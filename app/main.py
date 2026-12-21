@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import conversations as conv
+from app import sf_oauth
 from app import job_progress
 from app.cookie_auth import read_session_id, sign_session_id
 from app.exceptions import (
@@ -189,6 +190,20 @@ def llm_info(_creds: Creds) -> dict[str, str]:
 @app.post("/api/auth/login")
 def auth_login(response: Response, body: LoginBody) -> dict[str, str]:
     logger.info("login_attempt", username=body.username, company_id=body.company_id)
+
+    # SuccessFactors no longer accepts username/password against the API. When an
+    # OAuth2 client certificate is configured the password is irrelevant: keep the
+    # typed company/host, replace the user with the certificate's user and mark the
+    # session so every export authenticates with a bearer token.
+    if sf_oauth.is_enabled():
+        oauth_cfg = sf_oauth.load_config() or {}
+        # The certificate + API key belong to one tenant, so the config wins over
+        # whatever the login form pre-fills (it defaults to another company ID).
+        body.username = oauth_cfg.get("user_id") or body.username
+        body.company_id = oauth_cfg.get("company_id") or body.company_id or DEFAULT_COMPANY_ID
+        body.api_host = oauth_cfg.get("api_host") or body.api_host or DEFAULT_API_HOST
+        body.password = sf_oauth.SENTINEL
+
     try:
         ping_sf_credentials(
             body.api_host, body.company_id, body.username, body.password

@@ -909,7 +909,7 @@ def run_rbp_matrix_export(
     role_name_filter: str | None = None,
 ) -> RbpMatrixExportResult:
     base = api_host.rstrip("/")
-    sess = basic_auth_session(user, password, company)
+    sess = basic_auth_session(user, password, company, base)
     filt = (role_name_filter or os.environ.get(ROLE_FILTER_ENV) or "").strip()
 
     logger.info("rbp_matrix_started", company=company, role_filter=filt or "(none)", max_roles_env=os.environ.get(MAX_ROLES_ENV))

@@ -30,7 +30,25 @@ PAGE_SIZE = 500
 MAX_WORKERS = 6
 
 
-def basic_auth_session(user: str, password: str, company_id: str) -> requests.Session:
+def basic_auth_session(
+    user: str, password: str, company_id: str, base: str = ""
+) -> requests.Session:
+    """SuccessFactors HTTP session.
+
+    SuccessFactors no longer accepts basic auth against the API, so when an
+    OAuth2 client certificate is configured (``.configure/sf_oauth.json``) this
+    returns a bearer-token session instead.  ``password`` is then only a marker
+    (``app.sf_oauth.SENTINEL``) and is never sent anywhere.
+    """
+
+    try:
+        from app.sf_oauth import SENTINEL, is_enabled, oauth_session
+
+        if password == SENTINEL or is_enabled():
+            return oauth_session(api_host=base, company=company_id, user_id=user)
+    except ImportError:  # CLI use outside the app package
+        pass
+
     s = requests.Session()
     s.auth = (f"{user}@{company_id}", password)
     s.headers.update({"Accept": "application/json"})
@@ -147,7 +165,7 @@ class LabelResolver:
         s = getattr(self._tls, "session", None)
         if s is None:
             self._tls.session = basic_auth_session(
-                self._user, self._password, self.company
+                self._user, self._password, self.company, self.base
             )
         return self._tls.session  # type: ignore[return-value]
 
@@ -545,7 +563,7 @@ def ping_sf_credentials(
 ) -> None:
     """Verify credentials with a minimal DynamicGroup OData request."""
     base = api_host.rstrip("/")
-    sess = basic_auth_session(user, password, company)
+    sess = basic_auth_session(user, password, company, base)
     fetch_permission_groups_meta(sess, base, company, max_rows=1)
 
 
@@ -575,7 +593,7 @@ def run_permission_group_export(
         if d:
             os.makedirs(d, exist_ok=True)
 
-    sess = basic_auth_session(user, password, company)
+    sess = basic_auth_session(user, password, company, base)
     resolver = LabelResolver(user, password, company, base)
 
     logger.info("fetching_permission_groups")
