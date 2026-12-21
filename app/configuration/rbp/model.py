@@ -9,7 +9,6 @@ CLI builds — the sheet renderers and the UI both read it.
 
 from __future__ import annotations
 
-import locale
 import re
 from typing import Any
 
@@ -115,26 +114,53 @@ LEVEL_SUFFIXES = [
 
 # --------------------------------------------------------------------- collation
 
-_LOCALE_READY = False
+# ICU root collation for ASCII, as JavaScript's String.prototype.localeCompare uses:
+# punctuation before digits before letters, case-insensitive at the primary level with
+# lowercase sorting before uppercase as the tertiary tie-break.  Implemented locally so
+# the ordering is identical on macOS and Linux regardless of the system locale.
+_COLLATE_ORDER = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789"
+_COLLATE_SPECIAL = {
+    "\u2013": "-", "\u2014": "-", "\u2212": "-",
+    "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+    "\u00a0": " ",
+}
+_COLLATE_WEIGHTS: dict[str, int] = {}
 
 
-def _setup_locale() -> None:
-    global _LOCALE_READY
-    if _LOCALE_READY:
-        return
-    for name in ("en_US.UTF-8", "en_GB.UTF-8", "en_US.utf8", "C.UTF-8", ""):
-        try:
-            locale.setlocale(locale.LC_COLLATE, name)
-            break
-        except locale.Error:
-            continue
-    _LOCALE_READY = True
+def _build_weights() -> None:
+    rank = 0
+    for ch in _COLLATE_ORDER:
+        _COLLATE_WEIGHTS[ch] = rank
+        rank += 1
+    for ch in "abcdefghijklmnopqrstuvwxyz":
+        _COLLATE_WEIGHTS[ch] = rank
+        _COLLATE_WEIGHTS[ch.upper()] = rank
+        rank += 1
 
 
-def collate_key(value: Any) -> str:
-    """Sort key matching JS ``String.prototype.localeCompare`` for this tenant's names."""
-    _setup_locale()
-    return locale.strxfrm(str(value if value is not None else ""))
+_build_weights()
+
+
+def _collate_base(ch: str) -> str:
+    import unicodedata
+
+    if ch in _COLLATE_SPECIAL:
+        ch = _COLLATE_SPECIAL[ch]
+    decomp = "".join(c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c))
+    return decomp if len(decomp) == 1 else ch
+
+
+def collate_key(value: Any) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Sort key matching JS ``String.prototype.localeCompare`` (ICU root, ASCII)."""
+    text = str(value if value is not None else "")
+    primary: list[int] = []
+    tertiary: list[int] = []
+    for ch in text:
+        base = _collate_base(ch)
+        weight = _COLLATE_WEIGHTS.get(base)
+        primary.append(weight if weight is not None else 1000 + ord(base))
+        tertiary.append(1 if base.isupper() else 0)
+    return tuple(primary), tuple(tertiary)
 
 
 def collate_sort(values: list[str]) -> list[str]:

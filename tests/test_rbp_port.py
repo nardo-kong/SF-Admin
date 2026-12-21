@@ -144,6 +144,21 @@ def test_member_cell():
     assert "人數過多" in rbp_model.member_cell([str(i) for i in range(201)])
 
 
+def test_collation_matches_js_locale_compare():
+    # punctuation before digits before letters; lowercase before uppercase on ties
+    assert rbp_model.collate_sort(["[Cutover] Data Admin", "ALL_Modules"]) == ["[Cutover] Data Admin", "ALL_Modules"]
+    assert rbp_model.collate_sort(["b", "A", "a", "B"]) == ["a", "A", "b", "B"]
+    assert rbp_model.collate_sort(["x 1", "x_1", "x-1"]) == ["x 1", "x_1", "x-1"]
+    assert rbp_model.collate_sort(["Executive Review Export", "Executive Review Edit"]) == [
+        "Executive Review Edit",
+        "Executive Review Export",
+    ]
+    # en dash sorts as a hyphen (ICU punctuation bucket), before an opening bracket
+    assert rbp_model.collate_sort(
+        ["Employee Data Conversion (22)", "Employee Data Conversion \u2013 Terminate"]
+    ) == ["Employee Data Conversion \u2013 Terminate", "Employee Data Conversion (22)"]
+
+
 def test_assemble_model_small():
     raw = {
         "groups": [
