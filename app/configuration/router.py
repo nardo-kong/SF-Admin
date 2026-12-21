@@ -285,13 +285,12 @@ def get_version_component(
         raise _err(404, "version_not_found", "Version not found")
     snap = load_snapshot(row)
     key_map = {
-        "role_settings": "role_settings",
+        "role_settings": "roles",
         "group": "groups",
-        "role_assignment": "assignments",
         "users": "users",
         "user_roles": "user_roles",
     }
-    if component not in key_map:
+    if component not in key_map and component != "role_assignment":
         raise _err(422, "unknown_component", component)
     captured = set(snap.get("captured_components") or [])
     if component in ("role_settings", "group", "role_assignment") and component not in captured:
@@ -303,7 +302,24 @@ def get_version_component(
             "limit": limit,
             "offset": offset,
         }
-    records = snap.get(key_map[component]) or []
+    if component == "role_assignment":
+        records = [
+            {
+                "role_id": r.get("roleId"),
+                "role_name": r.get("roleName"),
+                "rule_id": g.get("ruleId"),
+                "status": g.get("status"),
+                "group_name": g.get("groupName"),
+                "levels_up": g.get("levelsUp"),
+                "levels_down": g.get("levelsDown"),
+                "target_population_of": g.get("targetPopulationOf"),
+                "relation_role": g.get("relationRole"),
+            }
+            for r in snap.get("roles") or []
+            for g in (r.get("groups") or [])
+        ]
+    else:
+        records = snap.get(key_map[component]) or []
     page = records[offset : offset + limit]
     extra: dict[str, Any] = {}
     if component in ("users", "user_roles"):

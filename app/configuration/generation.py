@@ -10,9 +10,9 @@ import tempfile
 from typing import Any
 
 from app.configuration import jsonutil, repository as repo
-from app.configuration.adapters import permission as perm
 from app.configuration.normalize import snapshot_tables
 from app.configuration.paths_util import publish_dir
+from app.configuration.rbp import capture as rbp_capture
 from app.configuration.registry import NORMALIZER_VERSION, SCHEMA_VERSION, validate_components
 from app.configuration.workbook import write_unified_workbook
 from app.logging_config import get_logger
@@ -69,23 +69,11 @@ def run_generation_job(
 
     raw: dict[str, Any] = {}
     try:
-        if "group" in components:
-            raw["group"] = perm.extract_groups(
-                sess,
-                api_host=api_host,
-                company=company_id,
-                user=username,
-                password=password,
-                progress=progress,
-            )
-        if "role_settings" in components:
-            raw["role_settings"] = perm.extract_role_settings(
-                sess, api_host=api_host, company=company_id, progress=progress
-            )
-        if "role_assignment" in components:
-            raw["role_assignment"] = perm.extract_role_assignments(
-                sess, api_host=api_host, company=company_id, progress=progress
-            )
+        raw = rbp_capture.capture_all(
+            sess, api_host=api_host, company=company_id, progress=progress
+        )
+        raw["host"] = api_host.rstrip("/")
+        raw["company"] = company_id
     except Exception as e:  # noqa: BLE001
         logger.error("generation_extract_failed", job_id=job_id, error=str(e), exc_info=True)
         repo.update_job(
@@ -94,32 +82,6 @@ def run_generation_job(
             stage="extract",
             error_code="extract_failed",
             error_message=str(e),
-            finished_at=repo.utcnow(),
-            lease_owner=None,
-            lease_until=None,
-        )
-        return
-
-    fatal_errors = []
-    for name in components:
-        payload = raw.get(name) or {}
-        errs = payload.get("errors") or []
-        if name not in raw:
-            fatal_errors.append(f"{name}: component was not extracted")
-            continue
-        if errs:
-            sample = errs[0]
-            if isinstance(sample, dict):
-                sample = sample.get("error") or str(sample)
-            fatal_errors.append(f"{name}: {len(errs)} extraction error(s); {sample}")
-
-    if fatal_errors:
-        repo.update_job(
-            job_id,
-            status="failed",
-            stage="extract",
-            error_code="extract_empty",
-            error_message="; ".join(fatal_errors),
             finished_at=repo.utcnow(),
             lease_owner=None,
             lease_until=None,
@@ -149,7 +111,8 @@ def run_generation_job(
         "trigger": job.get("trigger"),
         "created_by": created_by,
         "job_id": job_id,
-        "component_error_counts": {k: v.get("error_count", 0) for k, v in raw.items()},
+        "locale": raw.get("locale") or "en_GB",
+        "component_error_counts": {},
     }
 
     repo.update_job(job_id, stage="write_workbook")

@@ -6,8 +6,8 @@ from typing import Any
 
 from app.configuration.settings import OAUTH_LIVE_BLOCKER
 
-SCHEMA_VERSION = "permission.v1"
-NORMALIZER_VERSION = "1.0"
+SCHEMA_VERSION = "permission.v2"
+NORMALIZER_VERSION = "2.0"
 
 PERMISSION_COMPONENTS: dict[str, dict[str, Any]] = {
     "role_settings": {

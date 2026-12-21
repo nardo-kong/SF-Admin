@@ -251,63 +251,93 @@ def test_workbook_browse_sheets(client: TestClient):
         {
             "groups": [
                 {
-                    "group_id": "g1",
-                    "group_name": "HR",
-                    "static_group": True,
-                    "members": [{"user_id": "u1", "user_name": "alice", "first_name": "Alice"}],
-                    "excel_row": {"groupName": "HR", "staticOrDynamic": "Static", "userType": "Employee"},
+                    "groupId": "g1",
+                    "groupName": "HR",
+                    "staticGroup": True,
+                    "userType": "Employee",
+                    "includePoolType": "Static members (1)",
+                    "includePoolValue": "Alice",
+                    "excludePoolType": "",
+                    "excludePoolValue": "",
+                    "memberCount": 1,
+                    "resolvedMembers": [],
+                    "resolvedCount": 0,
+                    "grantedTarget": "Admin: #rule1",
                 }
             ],
-            "role_settings": [
+            "roles": [
                 {
-                    "role_id": "r1",
-                    "role_name": "Admin",
-                    "permissions": [
-                        {"type": "User Permissions", "section": "General", "permission": "Login", "flags": {"view": "Yes"}}
+                    "roleId": "r1",
+                    "roleName": "Admin",
+                    "roleDesc": "",
+                    "userType": "E",
+                    "permissionCount": 1,
+                    "groups": [
+                        {
+                            "ruleId": "rule1",
+                            "status": "Active",
+                            "groupName": "HR",
+                            "levelsUp": "All",
+                            "targetPopulationOf": "",
+                            "relationRole": "",
+                            "excludeSelf": "No",
+                            "includeSelf": "",
+                            "levelsDown": "0",
+                            "myFilter": "",
+                        }
                     ],
                 }
             ],
-            "assignments": [
+            "catalog": [
                 {
-                    "role_id": "r1",
-                    "role_name": "Admin",
-                    "rule_id": "rule1",
-                    "status": "Active",
-                    "access_groups": [{"group_id": "g1", "group_name": "HR"}],
-                    "target_groups": [],
+                    "key": "T|$_login",
+                    "type": "User Permissions",
+                    "section": "General",
+                    "permission": "Login",
+                    "sub": "login",
+                    "parent": "",
+                    "child": "",
+                    "filter": "",
+                    "labelled": True,
+                    "grants": {"Admin": {"view": True}},
                 }
             ],
-            "users": [{"user_id": "u1", "user_name": "alice", "display_name": "Alice", "group_ids": ["g1"]}],
-            "user_roles": [{"user_id": "u1", "role_id": "r1", "via_group_id": "g1", "rule_id": "rule1"}],
-            "flag_keys": ["view"],
         },
     )
     cat = client.get("/api/configurations/versions/v010_book/workbook")
     assert cat.status_code == 200
     ids = [s["id"] for s in cat.json()["sheets"]]
-    assert ids == ["metadata", "role", "group", "settings", "members", "user_roles"]
+    assert ids == ["metadata", "role", "group", "settings"]
 
     role = client.get("/api/configurations/versions/v010_book/workbook/role")
     assert role.status_code == 200
     body = role.json()
     assert body["row_count"] == 1
-    assert body["rows"][0]["role_name"] == "Admin"
-    assert body["rows"][0]["permission"] == "Login"
+    assert body["rows"][0]["c1"] == "Admin: #rule1"
+    assert body["rows"][0]["c2"] == "Active"
 
     group = client.get("/api/configurations/versions/v010_book/workbook/group").json()
-    assert group["rows"][0]["group_id"] == "g1"
-    assert group["rows"][0]["staticOrDynamic"] == "Static"
+    assert group["rows"][0]["c1"] == "HR"
+    assert group["rows"][0]["c4"] == "Static"
+
+    settings = client.get("/api/configurations/versions/v010_book/workbook/settings").json()
+    assert settings["rows"][0]["c3"] == "Login"
+
+    meta = client.get("/api/configurations/versions/v010_book/workbook/metadata").json()
+    assert meta["rows"][0]["c1"] == "Version"
 
     missing = client.get("/api/configurations/versions/v010_book/workbook/nope")
     assert missing.status_code == 404
 
 
-def test_workbook_omits_uncaptured_sheets(client: TestClient):
-    _write_version("v011_group_only", 11, ["group"], {"groups": [], "users": []})
+def test_workbook_legacy_snapshot_only_metadata(client: TestClient):
+    # A pre-RBP-model snapshot (no catalog/roles) keeps only the Metadata sheet.
+    _write_version("v011_group_only", 11, ["group"], {"groups": []})
     cat = client.get("/api/configurations/versions/v011_group_only/workbook")
     ids = [s["id"] for s in cat.json()["sheets"]]
-    assert "role" not in ids
-    assert "settings" not in ids
-    assert "members" in ids
+    assert ids == ["metadata"]
     r = client.get("/api/configurations/versions/v011_group_only/workbook/role")
     assert r.status_code == 404
+    m = client.get("/api/configurations/versions/v011_group_only/workbook/metadata")
+    assert m.status_code == 200
+    assert any(row["c1"] == "Legacy snapshot" for row in m.json()["rows"])

@@ -1,10 +1,16 @@
-"""Normalize snapshots and compute deterministic diffs on stable IDs."""
+"""Normalize snapshots and compute deterministic diffs on stable IDs.
+
+The snapshot is the RBP workbook model: ``groups`` / ``roles`` / ``catalog`` built
+from the captured raw payload by :mod:`app.configuration.rbp.model`, plus a
+user-role index derived from the captured group membership.
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
 from app.configuration.registry import NORMALIZER_VERSION, SCHEMA_VERSION
+from app.configuration.rbp.model import assemble_model
 
 
 def _sorted_unique(values: list[str]) -> list[str]:
@@ -19,96 +25,118 @@ def _sorted_unique(values: list[str]) -> list[str]:
     return out
 
 
-def build_user_index(group_payload: dict[str, Any], assignment_payload: dict[str, Any] | None) -> dict[str, Any]:
+def build_user_index(raw: dict[str, Any]) -> dict[str, Any]:
+    """User → group and user → role index from the captured group membership."""
     users: dict[str, dict[str, Any]] = {}
-    for g in group_payload.get("groups") or []:
-        for m in g.get("members") or []:
-            uid = str(m.get("user_id") or "").strip()
+    display = raw.get("displayNames") or {}
+    members_by_group = raw.get("groupMembers") or {}
+
+    for gid, members in members_by_group.items():
+        for m in members or []:
+            uid = str(m.get("userId") or "").strip()
             if not uid:
                 continue
+            name = " ".join(
+                p for p in (m.get("firstName"), m.get("middleName"), m.get("lastName")) if p
+            ).strip()
             rec = users.setdefault(
                 uid,
                 {
                     "user_id": uid,
-                    "user_name": m.get("user_name") or "",
-                    "display_name": " ".join(
-                        p for p in (m.get("first_name"), m.get("middle_name"), m.get("last_name")) if p
-                    ).strip(),
+                    "user_name": str(m.get("userName") or ""),
+                    "display_name": name,
+                    "display": display.get(uid, ""),
                     "group_ids": [],
                 },
             )
-            rec["group_ids"].append(str(g.get("group_id")))
-            if m.get("user_name") and not rec.get("user_name"):
-                rec["user_name"] = m.get("user_name")
+            rec["group_ids"].append(str(gid))
+            if m.get("userName") and not rec.get("user_name"):
+                rec["user_name"] = str(m.get("userName"))
     for rec in users.values():
         rec["group_ids"] = _sorted_unique(rec["group_ids"])
 
+    group_members: dict[str, list[str]] = {
+        str(gid): [str(m.get("userId")) for m in (rows or []) if m.get("userId")]
+        for gid, rows in members_by_group.items()
+    }
+
     user_roles: list[dict[str, Any]] = []
-    coverage = "none"
-    if assignment_payload:
-        group_members: dict[str, list[str]] = {}
-        for g in group_payload.get("groups") or []:
-            group_members[str(g.get("group_id"))] = [
-                str(m.get("user_id")) for m in (g.get("members") or []) if m.get("user_id")
-            ]
-        missing_groups: set[str] = set()
-        for a in assignment_payload.get("assignments") or []:
-            if a.get("status") == "Inactive":
+    missing_groups: set[str] = set()
+    for role in raw.get("roles") or []:
+        role_id = str(role.get("roleId") or "")
+        rules = (raw.get("rulesByRole") or {}).get(role_id) or []
+        for rule in rules:
+            if rule.get("status") in (0, "0", False):
                 continue
-            role_id = str(a.get("role_id") or "")
-            access = a.get("access_groups") or []
-            if not access:
-                continue
-            for ag in access:
-                gid = str(ag.get("group_id") or "")
+            links = (raw.get("groupLinks") or {}).get(str(rule.get("ruleId"))) or {}
+            for ag in links.get("accessGroups") or []:
+                gid = str(ag.get("groupID") or ag.get("groupId") or "")
                 members = group_members.get(gid)
                 if members is None:
                     missing_groups.add(gid)
                     continue
                 for uid in members:
-                    user_roles.append({"user_id": uid, "role_id": role_id, "via_group_id": gid, "rule_id": a.get("rule_id")})
-        coverage = "partial" if missing_groups else "group_membership_at_capture"
-        assignment_payload = dict(assignment_payload)
-        assignment_payload["user_role_missing_groups"] = sorted(missing_groups)
+                    user_roles.append(
+                        {
+                            "user_id": uid,
+                            "role_id": role_id,
+                            "role_name": role.get("roleName"),
+                            "via_group_id": gid,
+                            "via_group_name": ag.get("groupName"),
+                            "rule_id": str(rule.get("ruleId")),
+                        }
+                    )
 
     return {
         "users": sorted(users.values(), key=lambda u: u["user_id"]),
         "user_roles": user_roles,
-        "coverage": coverage,
+        "coverage": "partial" if missing_groups else "group_membership_at_capture",
         "limitation": (
-            "User-role rows are grants via permission groups captured in this snapshot. "
-            "They are not effective permissions. Dynamic target populations, relation-based "
-            "grants without a group, and uncaptured membership are omitted."
+            "User-role rows are grants via permission groups captured in this snapshot "
+            "(static / no-definition / user-pool groups). Dynamic criteria groups are not "
+            "expanded into members at capture time. They are not effective permissions."
         ),
+        "missing_groups": sorted(missing_groups),
     }
 
 
 def snapshot_tables(components: dict[str, Any]) -> dict[str, Any]:
-    groups = components.get("group") or {}
-    assignments = components.get("role_assignment") or {}
-    roles = components.get("role_settings") or {}
-    user_index = build_user_index(groups, assignments if assignments else None) if groups else {
-        "users": [],
-        "user_roles": [],
-        "coverage": "none",
-        "limitation": "Group component was not captured; user index is empty.",
+    model = assemble_model(components)
+    notes: list[str] = list(components.get("notes") or [])
+    user_index = (
+        build_user_index(components)
+        if components.get("groupMembers")
+        else {
+            "users": [],
+            "user_roles": [],
+            "coverage": "none",
+            "limitation": "No group membership was captured; user index is empty.",
+            "missing_groups": [],
+        }
+    )
+    summary = {
+        "host": components.get("host"),
+        "companyId": components.get("company"),
+        "locale": components.get("locale") or "en_GB",
+        "groups": len(model["groups"]),
+        "roles": len(model["roles"]),
+        "catalogRows": len(model["catalog"]),
+        "labelledRows": model["coverage"]["labelledKeys"],
+        "warnings": notes,
     }
     return {
         "schema_version": SCHEMA_VERSION,
         "normalizer_version": NORMALIZER_VERSION,
-        "role_settings": roles.get("roles") or [],
-        "groups": groups.get("groups") or [],
-        "assignments": assignments.get("assignments") or [],
+        "groups": model["groups"],
+        "roles": model["roles"],
+        "catalog": model["catalog"],
+        "coverage": model["coverage"],
+        "summary": summary,
         "users": user_index["users"],
         "user_roles": user_index["user_roles"],
         "user_coverage": user_index["coverage"],
         "user_coverage_limitation": user_index["limitation"],
-        "component_errors": {
-            name: payload.get("errors") or []
-            for name, payload in components.items()
-            if isinstance(payload, dict)
-        },
-        "flag_keys": roles.get("flag_keys") or [],
+        "component_errors": {},
     }
 
 
@@ -229,6 +257,55 @@ def diff_maps(
     return rows
 
 
+def _is_model_snapshot(snap: dict[str, Any]) -> bool:
+    return "catalog" in snap and "roles" in snap
+
+
+def _catalog_norm(entry: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": entry.get("type"),
+        "section": entry.get("section"),
+        "permission": entry.get("permission"),
+        "sub": entry.get("sub"),
+        "parent": entry.get("parent"),
+        "grants": entry.get("grants") or {},
+    }
+
+
+def _group_norm(g: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "groupName": g.get("groupName"),
+        "grantedTarget": g.get("grantedTarget"),
+        "userType": g.get("userType"),
+        "staticGroup": g.get("staticGroup"),
+        "includePoolType": g.get("includePoolType"),
+        "includePoolValue": g.get("includePoolValue"),
+        "excludePoolType": g.get("excludePoolType"),
+        "excludePoolValue": g.get("excludePoolValue"),
+        "memberCount": g.get("memberCount"),
+    }
+
+
+def _assignments(snap: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for role in snap.get("roles") or []:
+        for grant in role.get("groups") or []:
+            key = f"{role.get('roleId')}#{grant.get('ruleId')}"
+            out[key] = {
+                "role_name": f"{role.get('roleName')}: #{grant.get('ruleId')}",
+                "status": grant.get("status"),
+                "groupName": grant.get("groupName"),
+                "levelsUp": grant.get("levelsUp"),
+                "levelsDown": grant.get("levelsDown"),
+                "targetPopulationOf": grant.get("targetPopulationOf"),
+                "relationRole": grant.get("relationRole"),
+                "includeSelf": grant.get("includeSelf"),
+                "excludeSelf": grant.get("excludeSelf"),
+                "myFilter": grant.get("myFilter"),
+            }
+    return out
+
+
 def compare_snapshots(
     previous: dict[str, Any],
     target: dict[str, Any],
@@ -242,76 +319,39 @@ def compare_snapshots(
     if "role_settings" in components:
         if "role_settings" not in prev_set or "role_settings" not in tgt_set:
             not_comparable.append({"component": "role_settings", "reason": "not_captured"})
+        elif not _is_model_snapshot(previous) or not _is_model_snapshot(target):
+            not_comparable.append({"component": "role_settings", "reason": "legacy_schema"})
         else:
-            p_roles = {str(r["role_id"]): r for r in previous.get("role_settings") or []}
-            t_roles = {str(r["role_id"]): r for r in target.get("role_settings") or []}
-            # Compare identity + permission set, not list order.
-            def role_cmp(r: dict[str, Any]) -> dict[str, Any]:
-                perms = []
-                for p in r.get("permissions") or []:
-                    perms.append(
-                        {
-                            "type": p.get("type"),
-                            "section": p.get("section"),
-                            "permission": p.get("permission"),
-                            "flags": p.get("flags") or {},
-                        }
-                    )
-                perms.sort(key=lambda x: (x["type"], x["section"], x["permission"]))
-                return {
-                    "role_id": r.get("role_id"),
-                    "role_name": r.get("role_name"),
-                    "user_type": r.get("user_type"),
-                    "role_desc": r.get("role_desc"),
-                    "permissions": perms,
-                }
-
-            p_norm = {k: role_cmp(v) for k, v in p_roles.items()}
-            t_norm = {k: role_cmp(v) for k, v in t_roles.items()}
+            p_map = {str(e.get("key")): _catalog_norm(e) for e in previous.get("catalog") or []}
+            t_map = {str(e.get("key")): _catalog_norm(e) for e in target.get("catalog") or []}
             rows.extend(
                 diff_maps(
-                    p_norm,
-                    t_norm,
-                    name_field="role_name",
-                    compare_fields=["user_type", "role_desc", "permissions"],
+                    p_map,
+                    t_map,
+                    name_field="permission",
+                    compare_fields=["type", "section", "permission", "sub", "parent", "grants"],
                     component="role_settings",
-                    object_kind="role",
+                    object_kind="permission",
                 )
             )
 
     if "group" in components:
         if "group" not in prev_set or "group" not in tgt_set:
             not_comparable.append({"component": "group", "reason": "not_captured"})
+        elif not _is_model_snapshot(previous) or not _is_model_snapshot(target):
+            not_comparable.append({"component": "group", "reason": "legacy_schema"})
         else:
-            def g_cmp(g: dict[str, Any]) -> dict[str, Any]:
-                members = _sorted_unique([str(m.get("user_id")) for m in g.get("members") or [] if m.get("user_id")])
-                return {
-                    "group_id": g.get("group_id"),
-                    "group_name": g.get("group_name"),
-                    "user_type": g.get("user_type"),
-                    "static_group": g.get("static_group"),
-                    "include_people_pool": g.get("include_people_pool"),
-                    "include_values": g.get("include_values"),
-                    "exclude_people_pool": g.get("exclude_people_pool"),
-                    "exclude_values": g.get("exclude_values"),
-                    "member_ids": members,
-                }
-
-            p_g = {str(g["group_id"]): g_cmp(g) for g in previous.get("groups") or []}
-            t_g = {str(g["group_id"]): g_cmp(g) for g in target.get("groups") or []}
+            p_g = {str(g.get("groupId")): _group_norm(g) for g in previous.get("groups") or []}
+            t_g = {str(g.get("groupId")): _group_norm(g) for g in target.get("groups") or []}
             rows.extend(
                 diff_maps(
                     p_g,
                     t_g,
-                    name_field="group_name",
+                    name_field="groupName",
                     compare_fields=[
-                        "user_type",
-                        "static_group",
-                        "include_people_pool",
-                        "include_values",
-                        "exclude_people_pool",
-                        "exclude_values",
-                        "member_ids",
+                        "grantedTarget", "userType", "staticGroup",
+                        "includePoolType", "includePoolValue",
+                        "excludePoolType", "excludePoolValue", "memberCount",
                     ],
                     component="group",
                     object_kind="group",
@@ -321,45 +361,17 @@ def compare_snapshots(
     if "role_assignment" in components:
         if "role_assignment" not in prev_set or "role_assignment" not in tgt_set:
             not_comparable.append({"component": "role_assignment", "reason": "not_captured"})
+        elif not _is_model_snapshot(previous) or not _is_model_snapshot(target):
+            not_comparable.append({"component": "role_assignment", "reason": "legacy_schema"})
         else:
-            def a_cmp(a: dict[str, Any]) -> dict[str, Any]:
-                return {
-                    "rule_id": a.get("rule_id"),
-                    "role_id": a.get("role_id"),
-                    "role_name": a.get("role_name"),
-                    "status": a.get("status"),
-                    "relation_role": a.get("relation_role"),
-                    "access_group_level": a.get("access_group_level"),
-                    "target_group_level": a.get("target_group_level"),
-                    "include_self": a.get("include_self"),
-                    "exclude_self": a.get("exclude_self"),
-                    "my_filter": a.get("my_filter"),
-                    "access_group_ids": _sorted_unique(
-                        [str(g.get("group_id")) for g in a.get("access_groups") or []]
-                    ),
-                    "target_group_ids": _sorted_unique(
-                        [str(g.get("group_id")) for g in a.get("target_groups") or []]
-                    ),
-                }
-
-            p_a = {str(a["rule_id"] or f"role:{a.get('role_id')}"): a_cmp(a) for a in previous.get("assignments") or []}
-            t_a = {str(a["rule_id"] or f"role:{a.get('role_id')}"): a_cmp(a) for a in target.get("assignments") or []}
             rows.extend(
                 diff_maps(
-                    p_a,
-                    t_a,
+                    _assignments(previous),
+                    _assignments(target),
                     name_field="role_name",
                     compare_fields=[
-                        "role_id",
-                        "status",
-                        "relation_role",
-                        "access_group_level",
-                        "target_group_level",
-                        "include_self",
-                        "exclude_self",
-                        "my_filter",
-                        "access_group_ids",
-                        "target_group_ids",
+                        "status", "groupName", "levelsUp", "levelsDown", "targetPopulationOf",
+                        "relationRole", "includeSelf", "excludeSelf", "myFilter",
                     ],
                     component="role_assignment",
                     object_kind="assignment",
@@ -394,8 +406,10 @@ def user_role_union(
     p = roles_for(previous)
     t = roles_for(target)
     names: dict[str, str] = {}
+    for r in (previous.get("roles") or []) + (target.get("roles") or []):
+        names[str(r.get("roleId"))] = str(r.get("roleName") or names.get(str(r.get("roleId")) or ""))
     for a in (previous.get("assignments") or []) + (target.get("assignments") or []):
-        names[str(a.get("role_id"))] = str(a.get("role_name") or "")
+        names[str(a.get("role_id"))] = str(a.get("role_name") or names.get(str(a.get("role_id")) or ""))
     for r in (previous.get("role_settings") or []) + (target.get("role_settings") or []):
         names[str(r.get("role_id"))] = str(r.get("role_name") or names.get(str(r.get("role_id")) or ""))
 
