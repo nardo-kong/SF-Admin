@@ -483,7 +483,16 @@ def assemble_model(raw: dict[str, Any]) -> dict[str, Any]:
 
     catalog = sorted(
         catalog_map.values(),
-        key=lambda e: collate_key(f"{e['type']}|{e['section']}|{e['permission']}"),
+        key=lambda e: (
+            collate_key(f"{e['type']}|{e['section']}|{e['permission']}"),
+            # Tie-break: the CLI's order within identical type/section/permission keys depends
+            # on async Map insertion order (non-deterministic across runs); sort on the
+            # displayed level-3/level-4 columns instead so every capture is reproducible.
+            collate_key(e["parent"]),
+            collate_key(e["child"]),
+            collate_key(e["sub"]),
+            collate_key(e["key"]),
+        ),
     )
 
     return {

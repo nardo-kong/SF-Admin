@@ -213,6 +213,30 @@ def test_assemble_model_small():
     assert cat["grants"]["Role A"] == {"view": True}
 
 
+def test_catalog_tie_break_is_deterministic():
+    raw = {
+        "groups": [],
+        "groupDefs": {},
+        "groupMembers": {},
+        "displayNames": {},
+        "roles": [{"roleId": 1, "roleName": "R"}],
+        "permissionsByRole": {
+            "1": [
+                {"permissionType": "T", "permissionStringValue": "$_zeta_all"},
+                {"permissionType": "T", "permissionStringValue": "$_alpha_all"},
+            ]
+        },
+        "rulesByRole": {},
+        "groupLinks": {},
+        "permLabels": {
+            "T|$_zeta_all": {"section": "S", "permission": "All", "group": "Zeta", "level": "All", "sub": "zeta"},
+            "T|$_alpha_all": {"section": "S", "permission": "All", "group": "Alpha", "level": "All", "sub": "alpha"},
+        },
+    }
+    model = rbp_model.assemble_model(raw)
+    assert [e["parent"] for e in model["catalog"]] == ["Alpha", "Zeta"]
+
+
 # ----------------------------------------------------------------- golden parity
 
 

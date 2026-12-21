@@ -29,6 +29,11 @@ All code lives in `app/configuration/rbp/`.
 * **UI = Excel.** `workbook.py` and the router read the same `rbp/sheets.py` builders.
 * **No PDF-derived data.** Every value comes from the SF OData APIs (or from static
   code maps that only mirror `$metadata` labels, e.g. `ENTITY_LABELS`).
+* **Deterministic ordering.** Roles are sorted with an ICU-root-compatible collation
+  (`model.collate_key`, same order as JS `localeCompare` on macOS/Linux). Catalogue rows
+  sort by `type|section|permission`; rows that tie on all three are tie-broken by
+  level-3 / level-4 / sub / key. (The CLI leaves ties in async Map insertion order,
+  which is not reproducible between runs — same rows, different order inside a tie.)
 
 ## Sheet layout
 
