@@ -25,3 +25,16 @@ def configure_dir() -> str:
 
 def web_dist_dir() -> str:
     return os.path.join(_PROJECT_ROOT, "web", "dist")
+
+
+def configuration_data_dir() -> str:
+    """Persistent configuration-management store (SQLite + immutable artifacts)."""
+
+    override = os.environ.get("SFADMIN_CONFIGURATION_DIR", "").strip()
+    if override:
+        return override
+    return os.path.join(_PROJECT_ROOT, "data", "configuration")
+
+
+def template_workbook_path() -> str:
+    return os.path.join(_PROJECT_ROOT, "template_workbook.xlsx")

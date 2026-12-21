@@ -15,6 +15,10 @@ class SFCredentials:
     username: str
     password: str
     created_at: float
+    actor: str = ""
+
+    def actor_name(self) -> str:
+        return (self.actor or self.username or "").strip() or "unknown"
 
 
 _lock = threading.Lock()

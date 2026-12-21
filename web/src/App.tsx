@@ -25,17 +25,14 @@ import {
   type WorkplaceExportItem,
 } from './api'
 import { DEV_LOGIN_TEST_PREFILL } from './devTestLoginPrefill'
-import { ExcelLikeDataTable } from './ExcelLikeDataTable'
-import { GroupPermissionPage } from './GroupPermissionPage'
 import { loadGroupTableCache, saveGroupTableCache, type GroupTableCache } from './groupTableCache'
-import { loadRoleMatrixCache, type RoleMatrixCache } from './roleMatrixCache'
-import { RoleAssignmentPage } from './RoleAssignmentPage'
 import {
   exportOrderingKeyFromFilename,
   rowsFromPermissionExportJson,
 } from './permissionExportJson'
-import { iconHintButtonClass } from './ui/iconHintButton'
-import { SETTINGS_DT_COLUMNS, type DtColumn } from './workbookSheetColumns'
+import { CleanupPage } from './configuration/CleanupPage'
+import { ComparisonPage } from './configuration/ComparisonPage'
+import { GenerationPage } from './configuration/GenerationPage'
 
 /** IDE-style panel icons (Cursor / VS Code–like layout toggles). */
 function IconPanelLeft({ className }: { className?: string }) {
@@ -72,6 +69,34 @@ function IconPanelRight({ className }: { className?: string }) {
   )
 }
 
+function HeaderToggle({
+  pressed,
+  label,
+  side,
+  onClick,
+}: {
+  pressed: boolean
+  label: string
+  side: 'left' | 'right'
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={`inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
+        pressed
+          ? 'bg-violet-600/90 text-white'
+          : 'border border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100'
+      }`}
+    >
+      {side === 'left' ? <IconPanelLeft /> : <IconPanelRight />}
+      <span>{label}</span>
+    </button>
+  )
+}
+
 function jobProgressLines(jp: JobProgress | null): { title: string; sub: string } {
   if (!jp || jp.phase === 'idle') {
     return {
@@ -104,9 +129,7 @@ function jobProgressLines(jp: JobProgress | null): { title: string; sub: string 
   return { title: 'Working', sub: jp.detail ?? '…' }
 }
 
-type MainViewId = 'home' | 'role' | 'group' | 'settings'
-
-const EMPTY_TABLE_DATA: Record<string, string>[] = []
+type MainViewId = 'home' | 'generation' | 'comparison' | 'cleanup'
 
 function pickLatestExportFromMessages(messages: ChatMessage[]): { json: string } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -120,56 +143,21 @@ function chatExportStorageKey(sessionId: string) {
   return `sfadmin_chat_export_json_${sessionId}`
 }
 
-function WorksheetTablePage({
-  title,
-  subtitle,
-  tableId,
-  columns,
-  data,
-}: {
-  title: string
-  subtitle?: string
-  tableId: string
-  columns: DtColumn[]
-  data: Record<string, string>[]
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="shrink-0 border-b border-zinc-800 px-6 py-3">
-        <h1 className="text-sm font-medium text-zinc-200">{title}</h1>
-        {subtitle ? (
-          <p className="mt-1 text-xs text-zinc-500 whitespace-pre-wrap">{subtitle}</p>
-        ) : null}
-      </header>
-      <div className="min-h-0 flex-1 overflow-auto p-6">
-        <ExcelLikeDataTable id={tableId} columns={columns} data={data} pageLength={25} />
-      </div>
-    </div>
-  )
-}
-
 function LoginScreen({ onDone }: { onDone: () => void }) {
-  const [apiHost, setApiHost] = useState('')
-  const [companyId, setCompanyId] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [oauthConfigured, setOauthConfigured] = useState<boolean | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     if (DEV_LOGIN_TEST_PREFILL) {
-      setApiHost(DEV_LOGIN_TEST_PREFILL.apiHost)
-      setCompanyId(DEV_LOGIN_TEST_PREFILL.companyId)
       setUsername(DEV_LOGIN_TEST_PREFILL.username)
       setPassword(DEV_LOGIN_TEST_PREFILL.password)
-      return
     }
     authDefaults()
-      .then((d) => {
-        setApiHost(d.api_host)
-        setCompanyId(d.company_id)
-      })
-      .catch(() => {})
+      .then((d) => setOauthConfigured(Boolean(d.oauth_configured)))
+      .catch(() => setOauthConfigured(false))
   }, [])
 
   const submit = async (e: React.FormEvent) => {
@@ -177,12 +165,7 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
     setErr(null)
     setBusy(true)
     try {
-      await login({
-        api_host: apiHost,
-        company_id: companyId,
-        username,
-        password,
-      })
+      await login({ username, password })
       onDone()
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Login failed')
@@ -199,28 +182,9 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
       >
         <h1 className="text-xl font-semibold text-zinc-100">SF Admin</h1>
         <p className="text-sm text-zinc-400">
-          Sign in with your SuccessFactors OData API host and company credentials
-          (same as the export script).
+          Sign in with a local console account. SuccessFactors is connected by the
+          server OAuth credential, not this form.
         </p>
-        <label className="block text-left text-xs text-zinc-500 uppercase tracking-wide">
-          API base URL
-          <input
-            className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
-            value={apiHost}
-            onChange={(e) => setApiHost(e.target.value)}
-            autoComplete="url"
-            required
-          />
-        </label>
-        <label className="block text-left text-xs text-zinc-500 uppercase tracking-wide">
-          Company ID
-          <input
-            className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
-            value={companyId}
-            onChange={(e) => setCompanyId(e.target.value)}
-            required
-          />
-        </label>
         <label className="block text-left text-xs text-zinc-500 uppercase tracking-wide">
           Username
           <input
@@ -229,6 +193,7 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
             onChange={(e) => setUsername(e.target.value)}
             autoComplete="username"
             required
+            autoFocus
           />
         </label>
         <label className="block text-left text-xs text-zinc-500 uppercase tracking-wide">
@@ -242,6 +207,12 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
             required
           />
         </label>
+        {oauthConfigured === false ? (
+          <p className="text-xs text-amber-300/90">
+            Server OAuth is not configured. You can still sign in; live SuccessFactors
+            jobs will stay unavailable until OAuth is set.
+          </p>
+        ) : null}
         {err && (
           <p className="text-sm text-red-400" role="alert">
             {err}
@@ -336,11 +307,9 @@ function ChatWorkspace({
   const [sending, setSending] = useState(false)
   const [jobProgress, setJobProgress] = useState<JobProgress | null>(null)
   const [mainView, setMainView] = useState<MainViewId>('home')
-  const [permissionExpanded, setPermissionExpanded] = useState(false)
+  const [compareTargetId, setCompareTargetId] = useState<string | null>(null)
   const [leftNavOpen, setLeftNavOpen] = useState(true)
   const [rightPanelOpen, setRightPanelOpen] = useState(true)
-  const [groupSnapshot, setGroupSnapshot] = useState<GroupTableCache | null>(null)
-  const [roleMatrixSnapshot, setRoleMatrixSnapshot] = useState<RoleMatrixCache | null>(null)
   const [workplaceExports, setWorkplaceExports] = useState<WorkplaceExportItem[]>([])
   /** Empty string = server picks latest snapshot for this session. */
   const [chatContextJson, setChatContextJson] = useState('')
@@ -458,18 +427,10 @@ function ChatWorkspace({
   useEffect(() => {
     void loadGroupTableCache().then((c) => {
       if (!c) return
-      setGroupSnapshot(c)
       exportSyncRef.current = {
         json: c.jsonFile,
         key: exportOrderingKeyFromFilename(c.jsonFile),
       }
-    })
-  }, [])
-
-  useEffect(() => {
-    void loadRoleMatrixCache().then((c) => {
-      if (!c) return
-      setRoleMatrixSnapshot(c)
     })
   }, [])
 
@@ -493,7 +454,6 @@ function ChatWorkspace({
         const rec: GroupTableCache = { jsonFile: ex.json, retrievedAt, rows }
         await saveGroupTableCache(rec)
         exportSyncRef.current = { json: ex.json, key: msgKey }
-        setGroupSnapshot(rec)
       } catch (e) {
         console.error('group export sync failed', e)
       }
@@ -502,10 +462,6 @@ function ChatWorkspace({
       cancelled = true
     }
   }, [messages])
-
-  useEffect(() => {
-    if (mainView !== 'home') setPermissionExpanded(true)
-  }, [mainView])
 
   const newSession = async () => {
     if (sending) return
@@ -842,70 +798,34 @@ function ChatWorkspace({
         : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
     }`
 
-  const subNavBtn = (active: boolean) =>
-    `w-full rounded-md py-1.5 pl-3 pr-2 text-left text-sm transition-colors ${
-      active ? 'bg-violet-600/25 text-violet-200' : 'text-zinc-500 hover:bg-zinc-800/80 hover:text-zinc-300'
-    }`
-
   return (
     <div className="flex h-screen flex-col bg-zinc-950 text-zinc-100">
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-900 px-4 py-3">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-900 px-4 py-2.5">
         <h1 className="min-w-0 truncate text-base font-semibold tracking-tight text-zinc-100 sm:text-lg">
           SuccessFactors Administration Console
         </h1>
-        <button
-          type="button"
-          onClick={() => void logout().then(onLogout)}
-          className="shrink-0 rounded-md px-3 py-1.5 text-sm text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
-        >
-          Sign out
-        </button>
-      </header>
-
-      <div
-        className="pointer-events-none fixed left-2 top-14 z-40 sm:left-3"
-        role="toolbar"
-        aria-label="Navigation sidebar"
-      >
-        <div className="pointer-events-auto rounded-lg border border-zinc-700 bg-zinc-900/95 p-0.5 shadow-lg backdrop-blur-sm">
-          <button
-            type="button"
-            className={iconHintButtonClass}
-            aria-label={leftNavOpen ? 'Hide navigation sidebar' : 'Show navigation sidebar'}
-            aria-pressed={leftNavOpen}
-            title={
-              leftNavOpen
-                ? 'Hide the main navigation sidebar (Home, Permission).'
-                : 'Show the main navigation sidebar.'
-            }
+        <div className="flex shrink-0 items-center gap-2">
+          <HeaderToggle
+            side="left"
+            label="Nav"
+            pressed={leftNavOpen}
             onClick={() => setLeftNavOpen((o) => !o)}
-          >
-            <IconPanelLeft className={leftNavOpen ? '' : 'opacity-50'} />
-          </button>
-        </div>
-      </div>
-      <div
-        className="pointer-events-none fixed right-2 top-14 z-40 sm:right-3"
-        role="toolbar"
-        aria-label="Assistant panel"
-      >
-        <div className="pointer-events-auto rounded-lg border border-zinc-700 bg-zinc-900/95 p-0.5 shadow-lg backdrop-blur-sm">
+          />
+          <HeaderToggle
+            side="right"
+            label="Assistant"
+            pressed={rightPanelOpen}
+            onClick={() => setRightPanelOpen((o) => !o)}
+          />
           <button
             type="button"
-            className={iconHintButtonClass}
-            aria-label={rightPanelOpen ? 'Hide assistant panel' : 'Show assistant panel'}
-            aria-pressed={rightPanelOpen}
-            title={
-              rightPanelOpen
-                ? 'Hide the assistant chat panel.'
-                : 'Show the assistant chat panel.'
-            }
-            onClick={() => setRightPanelOpen((o) => !o)}
+            onClick={() => void logout().then(onLogout)}
+            className="rounded-lg px-3 py-1.5 text-sm text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
           >
-            <IconPanelRight className={rightPanelOpen ? '' : 'opacity-50'} />
+            Sign out
           </button>
         </div>
-      </div>
+      </header>
 
       <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
         <aside
@@ -917,7 +837,17 @@ function ChatWorkspace({
           aria-label="Main navigation"
           aria-hidden={!leftNavOpen}
         >
-          <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2 pt-12 md:pt-11">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Menu</p>
+            <button
+              type="button"
+              className="rounded-md px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+              onClick={() => setLeftNavOpen(false)}
+            >
+              Hide
+            </button>
+          </div>
+          <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
             <button
               type="button"
               className={navBtn(mainView === 'home')}
@@ -925,52 +855,27 @@ function ChatWorkspace({
             >
               Home
             </button>
-            <div className="mt-1">
-              <button
-                type="button"
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-zinc-800/90 ${
-                  mainView === 'role' || mainView === 'group' || mainView === 'settings'
-                    ? 'bg-zinc-800/50 text-violet-200'
-                    : 'text-zinc-300'
-                }`}
-                aria-expanded={permissionExpanded}
-                onClick={() => setPermissionExpanded((e) => !e)}
-              >
-                <span>Permission</span>
-                <span className="text-xs text-zinc-500" aria-hidden>
-                  {permissionExpanded ? '▼' : '▶'}
-                </span>
-              </button>
-              {permissionExpanded ? (
-                <div
-                  className="mt-1 ml-2 flex flex-col gap-0.5 border-l border-zinc-700/80 pl-2"
-                  role="group"
-                  aria-label="Permission views"
-                >
-                  <button
-                    type="button"
-                    className={subNavBtn(mainView === 'role')}
-                    onClick={() => setMainView('role')}
-                  >
-                    Role Settings
-                  </button>
-                  <button
-                    type="button"
-                    className={subNavBtn(mainView === 'group')}
-                    onClick={() => setMainView('group')}
-                  >
-                    Group
-                  </button>
-                  <button
-                    type="button"
-                    className={subNavBtn(mainView === 'settings')}
-                    onClick={() => setMainView('settings')}
-                  >
-                    Role assignment
-                  </button>
-                </div>
-              ) : null}
-            </div>
+            <button
+              type="button"
+              className={navBtn(mainView === 'generation')}
+              onClick={() => setMainView('generation')}
+            >
+              Configuration Generation
+            </button>
+            <button
+              type="button"
+              className={navBtn(mainView === 'comparison')}
+              onClick={() => setMainView('comparison')}
+            >
+              Configuration Comparison
+            </button>
+            <button
+              type="button"
+              className={navBtn(mainView === 'cleanup')}
+              onClick={() => setMainView('cleanup')}
+            >
+              Configuration Cleanup
+            </button>
           </nav>
         </aside>
 
@@ -980,37 +885,25 @@ function ChatWorkspace({
               <p className="text-center text-xl font-medium text-zinc-300 sm:text-2xl">
                 Welcome to SuccessFactors Admin
               </p>
+              <p className="mt-3 max-w-lg text-center text-sm text-zinc-500">
+                Generate immutable Permission versions, compare historical snapshots, and scan
+                cleanup candidates. The Assistant panel is unchanged.
+              </p>
             </div>
           ) : null}
-          {mainView === 'role' ? (
-            <RoleAssignmentPage
-              sessionId={sessionId}
-              roleMatrixSnapshot={roleMatrixSnapshot}
-              setRoleMatrixSnapshot={setRoleMatrixSnapshot}
+          {mainView === 'generation' ? (
+            <GenerationPage
               onLogout={onLogout}
-              mainNavOpen={leftNavOpen}
+              onCompare={(versionId) => {
+                setCompareTargetId(versionId)
+                setMainView('comparison')
+              }}
             />
           ) : null}
-          {mainView === 'group' ? (
-            <GroupPermissionPage
-              sessionId={sessionId}
-              groupSnapshot={groupSnapshot}
-              setGroupSnapshot={setGroupSnapshot}
-              exportSyncRef={exportSyncRef}
-              suppressExportMessageSyncRef={suppressExportMessageSyncRef}
-              onLogout={onLogout}
-              mainNavOpen={leftNavOpen}
-            />
+          {mainView === 'comparison' ? (
+            <ComparisonPage onLogout={onLogout} initialTargetId={compareTargetId} />
           ) : null}
-          {mainView === 'settings' ? (
-            <WorksheetTablePage
-              title="Role assignment"
-              subtitle="Headers match the Settings sheet in template_workbook.xlsx. Table data will be wired to a query later."
-              tableId="dt-settings"
-              columns={SETTINGS_DT_COLUMNS}
-              data={EMPTY_TABLE_DATA}
-            />
-          ) : null}
+          {mainView === 'cleanup' ? <CleanupPage onLogout={onLogout} /> : null}
         </div>
 
         <aside
@@ -1022,13 +915,20 @@ function ChatWorkspace({
           aria-label="Assistant"
           aria-hidden={!rightPanelOpen}
         >
-          <div className="flex shrink-0 items-start gap-2 border-b border-zinc-800 px-3 py-2 pr-14 md:pr-16">
+          <div className="flex shrink-0 items-start justify-between gap-2 border-b border-zinc-800 px-3 py-2">
             <div className="min-w-0">
               <p className="text-xs font-medium text-zinc-400">Assistant</p>
               <p className="text-[11px] text-zinc-600 break-all" title={llmSubtitle}>
                 {llmSubtitle}
               </p>
             </div>
+            <button
+              type="button"
+              className="shrink-0 rounded-md px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+              onClick={() => setRightPanelOpen(false)}
+            >
+              Hide
+            </button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col">{chatPanel}</div>
         </aside>

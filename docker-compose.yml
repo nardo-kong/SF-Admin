@@ -8,11 +8,14 @@ services:
       SFADMIN_SECRET: ${SFADMIN_SECRET:-dev-change-me-in-production}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      SFADMIN_CLEANUP_WRITES: ${SFADMIN_CLEANUP_WRITES:-0}
     volumes:
       - ./.configure:/app/.configure:ro
       - sfadmin-workplace:/app/workplace
       - sfadmin-conversations:/app/conversations
+      - sfadmin-configuration:/app/data/configuration
 
 volumes:
   sfadmin-workplace:
   sfadmin-conversations:
+  sfadmin-configuration:

@@ -7,20 +7,22 @@ import json
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 from typing import Annotated, Any
 from urllib.parse import urlparse
 
-import requests
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app import conversations as conv
 from app import sf_oauth
 from app import job_progress
+from app.configuration.router import router as configuration_router
 from app.cookie_auth import read_session_id, sign_session_id
+from app.local_auth import authenticate, create_user as create_local_user, seed_users
 from app.exceptions import (
     APIError,
     AuthenticationError,
@@ -45,7 +47,7 @@ from app.markdown_table import rows_to_markdown_table
 from app.paths import web_dist_dir, workplace_dir
 from app.sf_session import SFCredentials, create_session, destroy_session, get_session
 from sf_defaults import DEFAULT_API_HOST, DEFAULT_COMPANY_ID
-from sf_permission_export import ping_sf_credentials, run_permission_group_export
+from sf_permission_export import run_permission_group_export
 from sf_rbp_matrix_export import run_rbp_matrix_export
 
 logger = get_logger("app.main")
@@ -59,7 +61,7 @@ CLIENT_STOP_MESSAGE = (
 )
 
 WELCOME_MESSAGE = (
-    "Welcome to SF Admin. You are connected to SuccessFactors with the credentials you provided at login."
+    "Welcome to SF Admin. Live SuccessFactors calls use the server OAuth credential."
 )
 
 
@@ -91,8 +93,11 @@ def _workplace_file(name: str) -> str:
 
 
 class LoginBody(BaseModel):
-    api_host: str = Field(default=DEFAULT_API_HOST)
-    company_id: str = Field(default=DEFAULT_COMPANY_ID)
+    username: str
+    password: str
+
+
+class CreateLocalUserBody(BaseModel):
     username: str
     password: str
 
@@ -129,7 +134,20 @@ def get_cred_session(
 
 Creds = Annotated[SFCredentials, Depends(get_cred_session)]
 
-app = FastAPI(title="SF Admin")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    from app.configuration.db import init_db
+    from app.configuration.worker import start_worker, stop_worker
+
+    init_db()
+    seed_users()
+    start_worker()
+    yield
+    stop_worker()
+
+
+app = FastAPI(title="SF Admin", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -142,10 +160,35 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(configuration_router)
+
+
+def _sf_session_for_actor(actor: str) -> SFCredentials:
+    """Attach the server SuccessFactors credential (OAuth) to a local login."""
+
+    if sf_oauth.is_enabled():
+        oauth_cfg = sf_oauth.load_config() or {}
+        return SFCredentials(
+            api_host=(oauth_cfg.get("api_host") or DEFAULT_API_HOST).rstrip("/"),
+            company_id=oauth_cfg.get("company_id") or DEFAULT_COMPANY_ID,
+            username=oauth_cfg.get("user_id") or actor,
+            password=sf_oauth.SENTINEL,
+            created_at=time.time(),
+            actor=actor,
+        )
+    return SFCredentials(
+        api_host=DEFAULT_API_HOST.rstrip("/"),
+        company_id=DEFAULT_COMPANY_ID,
+        username=actor,
+        password="",
+        created_at=time.time(),
+        actor=actor,
+    )
+
 
 @app.get("/api/auth/defaults")
-def auth_defaults() -> dict[str, str]:
-    return {"api_host": DEFAULT_API_HOST, "company_id": DEFAULT_COMPANY_ID}
+def auth_defaults() -> dict[str, Any]:
+    return {"oauth_configured": sf_oauth.is_enabled()}
 
 
 @app.get("/api/auth/me")
@@ -189,47 +232,12 @@ def llm_info(_creds: Creds) -> dict[str, str]:
 
 @app.post("/api/auth/login")
 def auth_login(response: Response, body: LoginBody) -> dict[str, str]:
-    logger.info("login_attempt", username=body.username, company_id=body.company_id)
+    logger.info("login_attempt", username=body.username)
+    actor = authenticate(body.username, body.password)
+    if not actor:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    # SuccessFactors no longer accepts username/password against the API. When an
-    # OAuth2 client certificate is configured the password is irrelevant: keep the
-    # typed company/host, replace the user with the certificate's user and mark the
-    # session so every export authenticates with a bearer token.
-    if sf_oauth.is_enabled():
-        oauth_cfg = sf_oauth.load_config() or {}
-        # The certificate + API key belong to one tenant, so the config wins over
-        # whatever the login form pre-fills (it defaults to another company ID).
-        body.username = oauth_cfg.get("user_id") or body.username
-        body.company_id = oauth_cfg.get("company_id") or body.company_id or DEFAULT_COMPANY_ID
-        body.api_host = oauth_cfg.get("api_host") or body.api_host or DEFAULT_API_HOST
-        body.password = sf_oauth.SENTINEL
-
-    try:
-        ping_sf_credentials(
-            body.api_host, body.company_id, body.username, body.password
-        )
-    except requests.HTTPError as e:
-        logger.warning("login_failed_sf_error", status_code=e.response.status_code, error=str(e))
-        raise HTTPException(
-            status_code=401,
-            detail=f"SuccessFactors rejected the request: {e.response.status_code}",
-        ) from e
-    except requests.RequestException as e:
-        logger.error("login_failed_network_error", error=str(e))
-        raise HTTPException(
-            status_code=502, detail=f"Network error contacting SuccessFactors: {e}"
-        ) from e
-    except Exception as e:
-        logger.error("login_failed_unexpected", error=str(e), exc_info=True)
-        raise HTTPException(status_code=401, detail=str(e)) from e
-
-    creds = SFCredentials(
-        api_host=body.api_host.rstrip("/"),
-        company_id=body.company_id,
-        username=body.username,
-        password=body.password,
-        created_at=time.time(),
-    )
+    creds = _sf_session_for_actor(actor)
     sid = create_session(creds)
     token = sign_session_id(sid)
     response.set_cookie(
@@ -240,8 +248,17 @@ def auth_login(response: Response, body: LoginBody) -> dict[str, str]:
         max_age=8 * 3600,
         path="/",
     )
-    logger.info("login_success", session_id=sid[:8] + "...")
+    logger.info("login_success", actor=actor, session_id=sid[:8] + "...")
     return {"status": "ok"}
+
+
+@app.post("/api/auth/users", status_code=201)
+def auth_create_user(body: CreateLocalUserBody, creds: Creds) -> dict[str, str]:
+    try:
+        create_local_user(body.username, body.password, created_by=creds.actor_name())
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return {"username": body.username.strip()}
 
 
 @app.post("/api/auth/logout")

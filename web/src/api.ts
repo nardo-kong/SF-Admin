@@ -16,6 +16,11 @@ function formatApiError(detail: unknown, fallback: string): string {
     return detail
       .map((x: { msg?: string }) => (typeof x?.msg === 'string' ? x.msg : JSON.stringify(x)))
       .join('; ')
+  if (detail && typeof detail === 'object') {
+    const d = detail as { message?: string; code?: string; msg?: string }
+    if (typeof d.message === 'string' && d.message) return d.message
+    if (typeof d.msg === 'string' && d.msg) return d.msg
+  }
   return fallback
 }
 
@@ -60,7 +65,7 @@ export type SessionListItem = {
   updated_at: string
 }
 
-export async function authDefaults(): Promise<{ api_host: string; company_id: string }> {
+export async function authDefaults(): Promise<{ oauth_configured: boolean }> {
   const r = await fetch('/api/auth/defaults')
   if (!r.ok) throw new Error('Failed to load defaults')
   return r.json()
@@ -86,19 +91,12 @@ export async function fetchLlmInfo(): Promise<LlmInfo> {
   return assertOkJson<LlmInfo>(r, 'LLM info failed')
 }
 
-export async function login(body: {
-  api_host: string
-  company_id: string
-  username: string
-  password: string
-}): Promise<void> {
+export async function login(body: { username: string; password: string }): Promise<void> {
   const r = await fetch('/api/auth/login', {
     method: 'POST',
     credentials: 'include',
     headers: jsonHeaders,
     body: JSON.stringify({
-      api_host: body.api_host,
-      company_id: body.company_id,
       username: body.username,
       password: body.password,
     }),

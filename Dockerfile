@@ -42,7 +42,7 @@ COPY sf_defaults.py sf_permission_export.py sf_rbp_matrix_export.py export_permi
 
 COPY --from=web-build /src/web/dist ./web/dist
 
-RUN mkdir -p workplace conversations .configure \
+RUN mkdir -p workplace conversations .configure data/configuration \
     && chown -R sfadmin:sfadmin /app
 
 USER sfadmin

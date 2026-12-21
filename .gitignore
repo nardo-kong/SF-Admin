@@ -12,6 +12,9 @@ workplace/*
 conversations/*
 !conversations/.gitkeep
 
+data/configuration/*
+!data/configuration/.gitkeep
+
 .configure/llm.local.json
 .env
 .env.local
@@ -22,3 +25,4 @@ web/node_modules/
 web/dist/
 
 .configure/sf_oauth.json
+.configure/local_users.json
