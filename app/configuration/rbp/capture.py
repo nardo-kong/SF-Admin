@@ -50,24 +50,57 @@ def _get_json(sess: Any, url: str, *, timeout: int = 120) -> dict[str, Any]:
     raise CaptureError(str(last_err))
 
 
+def _as_int(value: Any) -> int | None:
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
 def _paged(sess: Any, base: str, entity: str, *, select: str | None, orderby: str | None, company: str) -> list[dict[str, Any]]:
+    """Fetch every row of an entity with $top/$skip paging.
+
+    SF occasionally answers a mid-stream page with fewer rows than requested (seen on
+    DynamicGroupDefinition: 2,383 of 2,510 rows in one capture, 2,510 in the next).
+    Stopping at the first short page silently drops the rest, so the total is read from
+    $inlinecount and a short page below that total is re-requested before accepting it.
+    """
     rows: list[dict[str, Any]] = []
     skip = 0
+    total: int | None = None
+    retries = 0
     while True:
         params = [f"$top={PAGE}", f"$skip={skip}"]
         if select:
             params.append(f"$select={select}")
         if orderby:
             params.append(f"$orderby={orderby}")
+        params.append("$inlinecount=allpages")
         params.append("$format=json")
         params.append(f"company={company}")
         url = f"{base}/odata/v2/{entity}?{'&'.join(params)}"
         data = _get_json(sess, url)
-        batch = ((data.get("d") or {}).get("results")) or []
+        d = data.get("d") or {}
+        batch = d.get("results") or []
+        if total is None:
+            total = _as_int(d.get("__count"))
+        short = len(batch) < PAGE
+        if total is not None and short and batch and len(rows) + len(batch) < total and retries < 3:
+            retries += 1
+            time.sleep(1 + retries)
+            continue  # same offset again; do not accept a truncated page
+        retries = 0
         rows.extend(batch)
-        if len(batch) < PAGE:
-            break
-        skip += PAGE
+        if total is not None:
+            if len(rows) >= total or not batch:
+                break
+            skip = len(rows)
+        else:
+            if short or not batch:
+                break
+            skip += PAGE
+    if total is not None and len(rows) < total:
+        logger.warning("odata_paged_incomplete", entity=entity, got=len(rows), expected=total)
     return rows
 
 
@@ -185,22 +218,38 @@ def fetch_rule_groups(sess: Any, base: str, company: str, rule_ids: list[str]) -
 def fetch_all_display_names(sess: Any, base: str, company: str, page_size: int = 1000) -> dict[str, str]:
     out: dict[str, str] = {}
     skip = 0
+    total: int | None = None
+    retries = 0
     while True:
         try:
             data = _get_json(
                 sess,
                 f"{base}/odata/v2/User?$select=userId,displayName&$top={page_size}&$skip={skip}"
-                f"&$orderby=userId&$format=json&company={company}",
+                f"&$orderby=userId&$inlinecount=allpages&$format=json&company={company}",
             )
         except Exception as e:  # noqa: BLE001 - best effort, same as CLI
             logger.warning("display_name_sweep_failed", offset=skip, error=str(e))
             break
-        rows = ((data.get("d") or {}).get("results")) or []
+        d = data.get("d") or {}
+        rows = d.get("results") or []
+        if total is None:
+            total = _as_int(d.get("__count"))
+        short = len(rows) < page_size
+        if total is not None and short and rows and len(out) + len(rows) < total and retries < 3:
+            retries += 1
+            time.sleep(1 + retries)
+            continue
+        retries = 0
         for u in rows:
             out[str(u.get("userId"))] = u.get("displayName") or ""
-        if len(rows) < page_size:
+        if total is not None:
+            if len(out) >= total or not rows:
+                break
+            skip = len(out)
+        elif short or not rows:
             break
-        skip += page_size
+        else:
+            skip += page_size
     return out
 
 

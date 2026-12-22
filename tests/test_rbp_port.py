@@ -237,6 +237,50 @@ def test_catalog_tie_break_is_deterministic():
     assert [e["parent"] for e in model["catalog"]] == ["Alpha", "Zeta"]
 
 
+# ----------------------------------------------------------------- capture paging
+
+
+class _FakeResp:
+    def __init__(self, payload):
+        self.status_code = 200
+        self._payload = payload
+        self.text = ""
+
+    def json(self):
+        return self._payload
+
+
+class _FakeSess:
+    def __init__(self, payloads):
+        self._payloads = list(payloads)
+        self.calls = []
+
+    def get(self, url, timeout=0):
+        self.calls.append(url)
+        return _FakeResp(self._payloads.pop(0))
+
+
+def test_paged_retries_short_page(monkeypatch):
+    """A truncated mid-stream page must be re-requested, not treated as the last page."""
+    from app.configuration.rbp import capture
+
+    def page(*ids):
+        return {"d": {"results": [{"groupID": i} for i in ids], "__count": 5}}
+
+    monkeypatch.setattr(capture, "PAGE", 2)
+    monkeypatch.setattr(capture.time, "sleep", lambda _s: None)
+    sess = _FakeSess([page(1, 2), page(3), page(3, 4), page(5)])
+    rows = capture._paged(
+        sess, "https://example", "DynamicGroupDefinition", select=None, orderby=None, company="c"
+    )
+    assert [r["groupID"] for r in rows] == [1, 2, 3, 4, 5]
+    assert "$inlinecount=allpages" in sess.calls[0]
+    # page 2 was short: the same offset is requested again before advancing
+    assert sess.calls[1].split("$skip=")[1].startswith("2&")
+    assert sess.calls[2].split("$skip=")[1].startswith("2&")
+    assert sess.calls[3].split("$skip=")[1].startswith("4&")
+
+
 # ----------------------------------------------------------------- golden parity
 
 
