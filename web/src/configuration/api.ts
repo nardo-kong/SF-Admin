@@ -148,8 +148,10 @@ export async function getJob(id: string): Promise<Job> {
   return assertOkJson(r, 'Failed to load job')
 }
 
-export async function listVersions(): Promise<{ items: Version[] }> {
-  const r = await fetch('/api/configurations/versions', { credentials: 'include' })
+export async function listVersions(configType = 'permission'): Promise<{ items: Version[] }> {
+  const u = new URL('/api/configurations/versions', window.location.origin)
+  u.searchParams.set('config_type', configType)
+  const r = await fetch(u.pathname + u.search, { credentials: 'include' })
   return assertOkJson(r, 'Failed to list versions')
 }
 

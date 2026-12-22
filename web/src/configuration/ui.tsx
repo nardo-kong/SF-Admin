@@ -1,4 +1,45 @@
 import type { ReactNode } from 'react'
+import type { ConfigType } from './api'
+
+export function TypeSelector({
+  types,
+  value,
+  onChange,
+}: {
+  types: ConfigType[]
+  value: string
+  onChange: (id: string) => void
+}) {
+  return (
+    <label className="block max-w-sm text-xs uppercase tracking-wide text-zinc-500">
+      Configuration type
+      <select
+        className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {types.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.label}
+            {t.coming_soon || !t.available ? ' (Coming soon)' : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+export function TypeUnavailable({ label }: { label: string }) {
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-8">
+      <p className="text-sm font-medium text-zinc-200">{label} is coming soon</p>
+      <p className="mt-2 text-sm text-zinc-500">
+        Permission is the only configuration type available in this release. Employee Central and other
+        modules will use this same selector when they ship — they are not run as Permission.
+      </p>
+    </div>
+  )
+}
 
 export function PageShell({
   title,

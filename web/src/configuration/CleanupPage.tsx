@@ -10,7 +10,7 @@ import {
   type CleanupCandidate,
   type ConfigType,
 } from './api'
-import { ErrorText, GhostButton, PageShell, PrimaryButton } from './ui'
+import { ErrorText, GhostButton, PageShell, PrimaryButton, TypeSelector, TypeUnavailable } from './ui'
 
 type HistItem = {
   id: string
@@ -26,6 +26,7 @@ type HistItem = {
 
 export function CleanupPage({ onLogout }: { onLogout: () => void }) {
   const [types, setTypes] = useState<ConfigType[]>([])
+  const [configType, setConfigType] = useState('permission')
   const [objectType, setObjectType] = useState<'permission_group' | 'permission_role'>('permission_group')
   const [scanId, setScanId] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
@@ -146,14 +147,31 @@ export function CleanupPage({ onLogout }: { onLogout: () => void }) {
   }
 
   const perm = types.find((t) => t.id === 'permission')
+  const selectedType = types.find((t) => t.id === configType)
+  const typeAvailable = configType === 'permission' && selectedType?.available !== false
+
+  const onTypeChange = (id: string) => {
+    setConfigType(id)
+    setScanId(null)
+    setStatus(null)
+    setCandidates([])
+    setPicked([])
+    setDetail(null)
+    setErr(null)
+  }
 
   return (
     <PageShell
       title="Configuration Cleanup"
-      subtitle="Live scan of Permission groups and roles. Empty and dynamic groups are never eligible. Delete/restore stay off until SFADMIN_CLEANUP_WRITES is enabled. Role restore is not supported."
+      subtitle="Choose a configuration type first. Permission can scan groups and roles live. Empty and dynamic groups are never eligible. Delete/restore stay off until SFADMIN_CLEANUP_WRITES is enabled."
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
         <ErrorText>{err}</ErrorText>
+        <TypeSelector types={types} value={configType} onChange={onTypeChange} />
+        {!typeAvailable ? (
+          <TypeUnavailable label={selectedType?.label || configType} />
+        ) : (
+        <>
         {writeBlocker ? <p className="text-sm text-amber-300/90">{writeBlocker}</p> : null}
 
         <section className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
@@ -322,6 +340,8 @@ export function CleanupPage({ onLogout }: { onLogout: () => void }) {
             </tbody>
           </table>
         </section>
+        </>
+        )}
       </div>
     </PageShell>
   )

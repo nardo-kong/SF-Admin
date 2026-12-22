@@ -34,6 +34,7 @@ import { CleanupPage } from './configuration/CleanupPage'
 import { ComparisonPage } from './configuration/ComparisonPage'
 import { GenerationPage } from './configuration/GenerationPage'
 import { ThemeToggle } from './theme'
+import { UserManagementPage } from './user-management/UserManagementPage'
 
 /** IDE-style panel icons (Cursor / VS Code–like layout toggles). */
 function IconPanelLeft({ className }: { className?: string }) {
@@ -130,7 +131,9 @@ function jobProgressLines(jp: JobProgress | null): { title: string; sub: string 
   return { title: 'Working', sub: jp.detail ?? '…' }
 }
 
-type MainViewId = 'home' | 'generation' | 'comparison' | 'cleanup'
+type MainViewId = 'home' | 'user-management' | 'generation' | 'comparison' | 'cleanup'
+
+const CONFIG_VIEWS: MainViewId[] = ['generation', 'comparison', 'cleanup']
 
 function pickLatestExportFromMessages(messages: ChatMessage[]): { json: string } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -312,6 +315,7 @@ function ChatWorkspace({
   const [jobProgress, setJobProgress] = useState<JobProgress | null>(null)
   const [mainView, setMainView] = useState<MainViewId>('home')
   const [compareTargetId, setCompareTargetId] = useState<string | null>(null)
+  const [configExpanded, setConfigExpanded] = useState(true)
   const [leftNavOpen, setLeftNavOpen] = useState(true)
   const [rightPanelOpen, setRightPanelOpen] = useState(true)
   const [workplaceExports, setWorkplaceExports] = useState<WorkplaceExportItem[]>([])
@@ -365,6 +369,10 @@ function ChatWorkspace({
   useEffect(() => {
     void refreshWorkplaceExports()
   }, [refreshWorkplaceExports, sessionId])
+
+  useEffect(() => {
+    if (CONFIG_VIEWS.includes(mainView)) setConfigExpanded(true)
+  }, [mainView])
 
   useEffect(() => {
     void fetchLlmInfo()
@@ -795,11 +803,26 @@ function ChatWorkspace({
     </>
   )
 
+  const goTo = (id: MainViewId) => {
+    setMainView(id)
+    if (CONFIG_VIEWS.includes(id)) setConfigExpanded(true)
+  }
+
   const navBtn = (active: boolean) =>
     `w-full rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
       active
         ? 'bg-violet-600/90 text-white'
         : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+    }`
+
+  const moduleBtn = (active: boolean) =>
+    `flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-zinc-800/90 ${
+      active ? 'bg-zinc-800/50 text-violet-200' : 'text-zinc-300'
+    }`
+
+  const subNavBtn = (active: boolean) =>
+    `w-full rounded-md py-1.5 pl-3 pr-2 text-left text-sm transition-colors ${
+      active ? 'bg-violet-600/25 text-violet-200' : 'text-zinc-500 hover:bg-zinc-800/80 hover:text-zinc-300'
     }`
 
   return (
@@ -856,52 +879,115 @@ function ChatWorkspace({
             <button
               type="button"
               className={navBtn(mainView === 'home')}
-              onClick={() => setMainView('home')}
+              onClick={() => goTo('home')}
             >
               Home
             </button>
             <button
               type="button"
-              className={navBtn(mainView === 'generation')}
-              onClick={() => setMainView('generation')}
+              className={`mt-2 ${moduleBtn(mainView === 'user-management')}`}
+              onClick={() => goTo('user-management')}
             >
-              Configuration Generation
+              User Management
             </button>
-            <button
-              type="button"
-              className={navBtn(mainView === 'comparison')}
-              onClick={() => setMainView('comparison')}
-            >
-              Configuration Comparison
-            </button>
-            <button
-              type="button"
-              className={navBtn(mainView === 'cleanup')}
-              onClick={() => setMainView('cleanup')}
-            >
-              Configuration Cleanup
-            </button>
+            <div className="mt-1">
+              <button
+                type="button"
+                className={moduleBtn(CONFIG_VIEWS.includes(mainView))}
+                aria-expanded={configExpanded}
+                onClick={() => setConfigExpanded((e) => !e)}
+              >
+                <span>Configuration</span>
+                <span className="text-xs text-zinc-500" aria-hidden>
+                  {configExpanded ? '▼' : '▶'}
+                </span>
+              </button>
+              {configExpanded ? (
+                <div
+                  className="mt-1 ml-2 flex flex-col gap-0.5 border-l border-zinc-700/80 pl-2"
+                  role="group"
+                  aria-label="Configuration"
+                >
+                  <button
+                    type="button"
+                    className={subNavBtn(mainView === 'generation')}
+                    onClick={() => goTo('generation')}
+                  >
+                    Generation
+                  </button>
+                  <button
+                    type="button"
+                    className={subNavBtn(mainView === 'comparison')}
+                    onClick={() => goTo('comparison')}
+                  >
+                    Comparison
+                  </button>
+                  <button
+                    type="button"
+                    className={subNavBtn(mainView === 'cleanup')}
+                    onClick={() => goTo('cleanup')}
+                  >
+                    Cleanup
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </nav>
         </aside>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {mainView === 'home' ? (
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-12">
-              <p className="text-center text-xl font-medium text-zinc-300 sm:text-2xl">
-                Welcome to SuccessFactors Admin
-              </p>
-              <p className="mt-3 max-w-lg text-center text-sm text-zinc-500">
-                Generate immutable Permission versions, compare historical snapshots, and scan
-                cleanup candidates. The Assistant panel is unchanged.
-              </p>
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto px-6 py-12">
+              <div className="mx-auto w-full max-w-3xl">
+                <p className="text-center text-xl font-medium text-zinc-300 sm:text-2xl">
+                  Welcome to SuccessFactors Admin
+                </p>
+                <p className="mt-3 text-center text-sm text-zinc-500">
+                  Two modules sit under Home. User Management is first; Configuration holds
+                  Generation, Comparison, and Cleanup.
+                </p>
+                <div className="mt-8 grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-5 text-left hover:border-zinc-700 hover:bg-zinc-900/70"
+                    onClick={() => goTo('user-management')}
+                  >
+                    <p className="text-sm font-medium text-zinc-200">User Management</p>
+                    <p className="mt-1 text-xs text-zinc-500">Coming soon</p>
+                  </button>
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-5">
+                    <p className="text-sm font-medium text-zinc-200">Configuration</p>
+                    <p className="mt-1 text-xs text-zinc-500">Permission versions, diffs, and cleanup</p>
+                    <div className="mt-3 flex flex-col gap-1">
+                      {(
+                        [
+                          ['generation', 'Generation'],
+                          ['comparison', 'Comparison'],
+                          ['cleanup', 'Cleanup'],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className="rounded-md px-2 py-1.5 text-left text-sm text-violet-300 hover:bg-zinc-800 hover:text-violet-200"
+                          onClick={() => goTo(id)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           ) : null}
+          {mainView === 'user-management' ? <UserManagementPage /> : null}
           {mainView === 'generation' ? (
             <GenerationPage
               onLogout={onLogout}
               onCompare={(versionId) => {
                 setCompareTargetId(versionId)
-                setMainView('comparison')
+                goTo('comparison')
               }}
             />
           ) : null}

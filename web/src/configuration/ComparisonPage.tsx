@@ -3,16 +3,18 @@ import { ApiHttpError } from '../api'
 import {
   comparisonDownloadUrl,
   createComparison,
+  fetchTypes,
   fetchUserRoles,
   getComparison,
   listVersions,
   searchComparisonUsers,
   type ComparisonSummary,
   ALL_COMPONENTS,
+  type ConfigType,
   type DiffRow,
   type Version,
 } from './api'
-import { ErrorText, PageShell, PrimaryButton } from './ui'
+import { ErrorText, PageShell, PrimaryButton, TypeSelector, TypeUnavailable } from './ui'
 
 function cell(v: unknown): string {
   if (v == null) return ''
@@ -31,6 +33,8 @@ export function ComparisonPage({
   onLogout: () => void
   initialTargetId?: string | null
 }) {
+  const [types, setTypes] = useState<ConfigType[]>([])
+  const [configType, setConfigType] = useState('permission')
   const [versions, setVersions] = useState<Version[]>([])
   const [baseId, setBaseId] = useState('')
   const [targetId, setTargetId] = useState('')
@@ -57,27 +61,49 @@ export function ComparisonPage({
   }
 
   const refreshVersions = useCallback(async () => {
-    const v = await listVersions()
+    const v = await listVersions(configType)
     setVersions(v.items)
-    const hinted = initialTargetId && v.items.some((item) => item.id === initialTargetId) ? initialTargetId : null
+    setBaseId('')
+    setTargetId('')
+    const hinted =
+      configType === 'permission' && initialTargetId && v.items.some((item) => item.id === initialTargetId)
+        ? initialTargetId
+        : null
     if (hinted) {
       setTargetId(hinted)
       const other = v.items.find((item) => item.id !== hinted)
-      setBaseId((cur) => (cur && cur !== hinted ? cur : other?.id || ''))
+      setBaseId(other?.id || '')
       return
     }
     if (v.items.length >= 2) {
-      setTargetId((cur) => cur || v.items[0].id)
-      setBaseId((cur) => cur || v.items[1].id)
+      setTargetId(v.items[0].id)
+      setBaseId(v.items[1].id)
     } else if (v.items.length === 1) {
-      setTargetId((cur) => cur || v.items[0].id)
+      setTargetId(v.items[0].id)
     }
-  }, [initialTargetId])
+  }, [configType, initialTargetId])
 
   useEffect(() => {
+    fetchTypes()
+      .then((t) => setTypes(t.types))
+      .catch(handleErr)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    setCmpId(null)
+    setSummary(null)
+    setRows([])
+    setUsers([])
+    setPickedUser('')
+    setUserRoles([])
+    setCoverageNote(null)
     refreshVersions().catch(handleErr)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshVersions])
+
+  const typeAvailable = types.find((t) => t.id === configType)?.available !== false && configType === 'permission'
+  const selectedType = types.find((t) => t.id === configType)
 
   const pairOk = useMemo(() => Boolean(baseId && targetId && baseId !== targetId), [baseId, targetId])
 
@@ -136,12 +162,17 @@ export function ComparisonPage({
   return (
     <PageShell
       title="Configuration Comparison"
-      subtitle="Diff is computed from stored snapshots. Missing components are Not captured — never Removed. User-role rows are grants via groups at capture time, not effective permission."
+      subtitle="Choose a configuration type first. Diff uses stored snapshots of that type. Missing components are Not captured — never Removed."
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
         <ErrorText>{err}</ErrorText>
+        <TypeSelector types={types} value={configType} onChange={setConfigType} />
+        {!typeAvailable ? (
+          <TypeUnavailable label={selectedType?.label || configType} />
+        ) : (
+        <>
         {versions.length < 2 ? (
-          <p className="text-sm text-zinc-400">Generate at least two Ready versions before comparing.</p>
+          <p className="text-sm text-zinc-400">Generate at least two Ready {selectedType?.label || 'Permission'} versions before comparing.</p>
         ) : null}
 
         <section className="grid gap-3 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:grid-cols-2">
@@ -326,6 +357,8 @@ export function ComparisonPage({
             </table>
           ) : null}
         </section>
+        </>
+        )}
       </div>
     </PageShell>
   )

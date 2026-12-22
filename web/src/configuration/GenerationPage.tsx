@@ -19,7 +19,7 @@ import {
   type Schedule,
   type Version,
 } from './api'
-import { ErrorText, GhostButton, PageShell, PrimaryButton } from './ui'
+import { ErrorText, GhostButton, PageShell, PrimaryButton, TypeSelector, TypeUnavailable } from './ui'
 import { WorkbookViewer } from './WorkbookViewer'
 
 type ExecMode = 'now' | 'once' | 'recurring'
@@ -287,22 +287,12 @@ export function GenerationPage({
           </p>
         ) : null}
 
-        <label className="block max-w-sm text-xs uppercase tracking-wide text-zinc-500">
-          Configuration type
-          <select
-            className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
-            value={configType}
-            onChange={(e) => setConfigType(e.target.value)}
-          >
-            {types.map((t) => (
-              <option key={t.id} value={t.id} disabled={!t.available}>
-                {t.label}
-                {t.coming_soon ? ' (Coming soon)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        <TypeSelector types={types} value={configType} onChange={setConfigType} />
 
+        {configType !== 'permission' ? (
+          <TypeUnavailable label={types.find((t) => t.id === configType)?.label || configType} />
+        ) : (
+        <>
         <div className="flex gap-1 border-b border-zinc-800">
           {([
             ['versions', 'Versions'],
@@ -480,6 +470,8 @@ export function GenerationPage({
               </div>
             ) : null}
           </section>
+        )}
+        </>
         )}
       </div>
 
