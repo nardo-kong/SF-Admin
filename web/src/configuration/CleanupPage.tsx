@@ -10,7 +10,17 @@ import {
   type CleanupCandidate,
   type ConfigType,
 } from './api'
-import { ErrorText, GhostButton, PageShell, PrimaryButton, TypeSelector, TypeUnavailable } from './ui'
+import {
+  ErrorText,
+  formatWhen,
+  PageShell,
+  PageTabs,
+  PrimaryButton,
+  RowLink,
+  StatusBadge,
+  TypeSelector,
+  TypeUnavailable,
+} from './ui'
 
 type HistItem = {
   id: string
@@ -42,6 +52,7 @@ export function CleanupPage({ onLogout }: { onLogout: () => void }) {
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState<HistItem[]>([])
   const [detail, setDetail] = useState<CleanupCandidate | null>(null)
+  const [tab, setTab] = useState<'scan' | 'history'>('scan')
 
   const handleErr = (e: unknown) => {
     if (e instanceof ApiHttpError && e.status === 401) {
@@ -160,187 +171,201 @@ export function CleanupPage({ onLogout }: { onLogout: () => void }) {
     setErr(null)
   }
 
+  const objectOptions =
+    (perm?.cleanup_object_types as { id: string; label: string }[] | undefined) ?? [
+      { id: 'permission_group', label: 'Permission Group' },
+      { id: 'permission_role', label: 'Permission Role' },
+    ]
+
   return (
     <PageShell
-      title="Configuration Cleanup"
-      subtitle="Choose a configuration type first. Permission can scan groups and roles live. Empty and dynamic groups are never eligible. Delete/restore stay off until SFADMIN_CLEANUP_WRITES is enabled."
-    >
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
-        <ErrorText>{err}</ErrorText>
-        <TypeSelector types={types} value={configType} onChange={onTypeChange} />
-        {!typeAvailable ? (
-          <TypeUnavailable label={selectedType?.label || configType} />
-        ) : (
+      title="Cleanup"
+      toolbar={
         <>
-        {writeBlocker ? <p className="text-sm text-amber-300/90">{writeBlocker}</p> : null}
-
-        <section className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
-          <h2 className="text-sm font-medium text-zinc-200">Live scan</h2>
-          <label className="block text-xs uppercase tracking-wide text-zinc-500">
-            Object type
+          <TypeSelector types={types} value={configType} onChange={onTypeChange} />
+          {typeAvailable ? (
             <select
-              className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm"
+              aria-label="Object type"
+              className="sf-toolbar-select"
               value={objectType}
               onChange={(e) => setObjectType(e.target.value as 'permission_group' | 'permission_role')}
             >
-              {(perm?.cleanup_object_types as { id: string; label: string }[] | undefined)?.map((o) => (
+              {objectOptions.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.label}
                 </option>
-              )) ?? (
-                <>
-                  <option value="permission_group">Permission Group</option>
-                  <option value="permission_role">Permission Role</option>
-                </>
-              )}
+              ))}
             </select>
-          </label>
-          <PrimaryButton disabled={busy} onClick={() => void startScan()}>
-            {busy ? `Scanning${status ? ` (${status})` : ''}…` : 'Scan live SuccessFactors'}
-          </PrimaryButton>
-          {status ? <p className="text-xs text-zinc-500">Scan {scanId}: {status}</p> : null}
-          {notes.map((n) => (
-            <p key={n} className="text-xs text-zinc-500">
-              {n}
-            </p>
-          ))}
-        </section>
-
-        {candidates.length > 0 || excludedCount > 0 ? (
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-zinc-200">
-                Eligible candidates ({candidates.length}) · excluded {excludedCount}
-              </h2>
-              <GhostButton onClick={selectPage} disabled={candidates.length === 0}>
-                Select all on this page
-              </GhostButton>
-            </div>
-            {Object.keys(excludedReasons).length > 0 ? (
-              <p className="text-xs text-zinc-500">
-                Excluded reasons:{' '}
-                {Object.entries(excludedReasons)
-                  .map(([k, v]) => `${k}=${v}`)
-                  .join(', ')}
-              </p>
-            ) : null}
-            <table className="w-full text-left text-xs text-zinc-300">
-              <thead className="text-zinc-500">
-                <tr>
-                  <th className="py-1 w-8" />
-                  <th>Name</th>
-                  <th>ID</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {candidates.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="py-3 text-zinc-600">
-                      No eligible candidates.
-                    </td>
-                  </tr>
-                ) : (
-                  candidates.map((c) => (
-                    <tr key={c.object_id} className="border-t border-zinc-800">
-                      <td className="py-2">
-                        <input
-                          type="checkbox"
-                          checked={picked.includes(c.object_id)}
-                          onChange={() => toggle(c.object_id)}
-                        />
-                      </td>
-                      <td>{c.object_name}</td>
-                      <td className="font-mono text-[11px]">{c.object_id}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="text-violet-300 hover:text-violet-200"
-                          onClick={() => setDetail(c)}
-                        >
-                          Evidence
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-            {detail ? (
-              <pre className="overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-[11px] text-zinc-400">
-                {JSON.stringify(detail.evidence, null, 2)}
-              </pre>
-            ) : null}
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="text-xs uppercase tracking-wide text-zinc-500">
-                Type DELETE to confirm
-                <input
-                  className="mt-1 block rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                />
-              </label>
-              <PrimaryButton
-                disabled={!writes || picked.length === 0 || confirm !== 'DELETE'}
-                onClick={() => void doDelete()}
-              >
-                Delete selected
-              </PrimaryButton>
-            </div>
-          </section>
-        ) : null}
-
-        <section className="space-y-2">
-          <h2 className="text-sm font-medium text-zinc-200">History</h2>
-          <table className="w-full text-left text-xs text-zinc-300">
-            <thead className="text-zinc-500">
-              <tr>
-                <th className="py-1">When</th>
-                <th>Type</th>
-                <th>Object</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {history.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-3 text-zinc-600">
-                    No cleanup operations yet.
-                  </td>
-                </tr>
-              ) : (
-                history.map((h) => (
-                  <tr key={h.id} className="border-t border-zinc-800">
-                    <td className="py-2 pr-2">{h.deleted_at}</td>
-                    <td>{h.object_type}</td>
-                    <td>
-                      {h.object_name}
-                      <span className="block font-mono text-[10px] text-zinc-600">{h.object_id}</span>
-                    </td>
-                    <td>
-                      {h.status}
-                      {h.error ? <span className="block text-red-400">{h.error}</span> : null}
-                    </td>
-                    <td>
-                      {h.restore_supported ? (
-                        <GhostButton
-                          disabled={!writes}
-                          onClick={() => void restoreHistoryItem(h.id).then(refreshHistory).catch(handleErr)}
-                        >
-                          Restore
-                        </GhostButton>
-                      ) : (
-                        <span className="text-zinc-600">No restore</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </section>
+          ) : null}
         </>
+      }
+      action={
+        typeAvailable ? (
+          <PrimaryButton disabled={busy} onClick={() => void startScan()}>
+            {busy ? `Scanning${status ? ` (${status})` : ''}…` : 'Scan'}
+          </PrimaryButton>
+        ) : null
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <ErrorText>{err}</ErrorText>
+        {!typeAvailable ? (
+          <TypeUnavailable label={selectedType?.label || configType} />
+        ) : (
+          <>
+            {writeBlocker ? (
+              <p className="text-sm text-amber-400">Deletes are off until SFADMIN_CLEANUP_WRITES is enabled.</p>
+            ) : null}
+
+            <PageTabs
+              tabs={[
+                { id: 'scan', label: 'Scan' },
+                { id: 'history', label: `History (${history.length})` },
+              ]}
+              value={tab}
+              onChange={(id) => setTab(id as 'scan' | 'history')}
+            />
+
+            {tab === 'scan' ? (
+              <section className="space-y-3">
+                {status ? (
+                  <p className="text-sm text-zinc-500">
+                    <StatusBadge status={status} />
+                    {notes.length ? <span className="ml-2">{notes.join(' · ')}</span> : null}
+                  </p>
+                ) : (
+                  <p className="text-sm text-zinc-500">Scan live SuccessFactors for unused groups or roles.</p>
+                )}
+                {candidates.length > 0 || excludedCount > 0 ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm text-zinc-300">
+                        {candidates.length} eligible
+                        {excludedCount ? ` · ${excludedCount} excluded` : ''}
+                      </p>
+                      <RowLink onClick={selectPage}>Select all</RowLink>
+                    </div>
+                    {Object.keys(excludedReasons).length > 0 ? (
+                      <p className="text-xs text-zinc-500">
+                        {Object.entries(excludedReasons)
+                          .map(([k, v]) => `${k}=${v}`)
+                          .join(', ')}
+                      </p>
+                    ) : null}
+                    <div className="overflow-x-auto">
+                      <table className="sf-data-table">
+                        <thead>
+                          <tr>
+                            <th className="w-8" />
+                            <th>Name</th>
+                            <th>ID</th>
+                            <th />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {candidates.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="py-8 text-center text-zinc-500">
+                                No eligible candidates.
+                              </td>
+                            </tr>
+                          ) : (
+                            candidates.map((c) => (
+                              <tr key={c.object_id}>
+                                <td>
+                                  <input
+                                    type="checkbox"
+                                    checked={picked.includes(c.object_id)}
+                                    onChange={() => toggle(c.object_id)}
+                                  />
+                                </td>
+                                <td className="font-medium text-zinc-100">{c.object_name}</td>
+                                <td className="font-mono text-[11px] text-zinc-500">{c.object_id}</td>
+                                <td className="text-right">
+                                  <RowLink onClick={() => setDetail(detail?.object_id === c.object_id ? null : c)}>
+                                    Evidence
+                                  </RowLink>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                    {detail ? (
+                      <pre className="overflow-auto rounded-xl border border-zinc-800 bg-zinc-950 p-3 text-[11px] text-zinc-400">
+                        {JSON.stringify(detail.evidence, null, 2)}
+                      </pre>
+                    ) : null}
+                    {candidates.length > 0 ? (
+                      <div className="flex flex-wrap items-end gap-2">
+                        <input
+                          className="sf-toolbar-select"
+                          placeholder="Type DELETE"
+                          value={confirm}
+                          onChange={(e) => setConfirm(e.target.value)}
+                          aria-label="Type DELETE to confirm"
+                        />
+                        <PrimaryButton
+                          disabled={!writes || picked.length === 0 || confirm !== 'DELETE'}
+                          onClick={() => void doDelete()}
+                        >
+                          Delete selected
+                        </PrimaryButton>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </section>
+            ) : (
+              <section className="overflow-x-auto">
+                <table className="sf-data-table">
+                  <thead>
+                    <tr>
+                      <th>When</th>
+                      <th>Type</th>
+                      <th>Object</th>
+                      <th>Status</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-10 text-center text-zinc-500">
+                          No cleanup operations yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      history.map((h) => (
+                        <tr key={h.id}>
+                          <td>{formatWhen(h.deleted_at)}</td>
+                          <td>{h.object_type}</td>
+                          <td>
+                            {h.object_name}
+                            <span className="mt-0.5 block font-mono text-[11px] text-zinc-500">{h.object_id}</span>
+                          </td>
+                          <td>
+                            <StatusBadge status={h.status} />
+                            {h.error ? <span className="mt-0.5 block text-red-400">{h.error}</span> : null}
+                          </td>
+                          <td className="text-right">
+                            {h.restore_supported && writes ? (
+                              <RowLink onClick={() => void restoreHistoryItem(h.id).then(refreshHistory).catch(handleErr)}>
+                                Restore
+                              </RowLink>
+                            ) : (
+                              <span className="text-zinc-500">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </section>
+            )}
+          </>
         )}
       </div>
     </PageShell>

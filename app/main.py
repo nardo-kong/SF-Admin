@@ -192,11 +192,13 @@ def auth_defaults() -> dict[str, Any]:
 
 
 @app.get("/api/auth/me")
-def auth_me(request: Request) -> dict[str, bool]:
+def auth_me(request: Request) -> dict[str, Any]:
     raw = request.cookies.get(COOKIE_NAME)
     sid = read_session_id(raw)
-    ok = get_session(sid) is not None
-    return {"authenticated": ok}
+    creds = get_session(sid)
+    if creds is None:
+        return {"authenticated": False}
+    return {"authenticated": True, "username": creds.actor_name()}
 
 
 @app.get("/api/llm/info")
@@ -249,7 +251,7 @@ def auth_login(response: Response, body: LoginBody) -> dict[str, str]:
         path="/",
     )
     logger.info("login_success", actor=actor, session_id=sid[:8] + "...")
-    return {"status": "ok"}
+    return {"status": "ok", "username": actor}
 
 
 @app.post("/api/auth/users", status_code=201)

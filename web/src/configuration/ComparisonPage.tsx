@@ -14,7 +14,16 @@ import {
   type DiffRow,
   type Version,
 } from './api'
-import { ErrorText, PageShell, PrimaryButton, TypeSelector, TypeUnavailable } from './ui'
+import {
+  ChangeBadge,
+  ErrorText,
+  formatWhen,
+  PageShell,
+  PageTabs,
+  PrimaryButton,
+  TypeSelector,
+  TypeUnavailable,
+} from './ui'
 
 function cell(v: unknown): string {
   if (v == null) return ''
@@ -51,6 +60,7 @@ export function ComparisonPage({
     { role_id: string; role_name: string; change_type: string; previous_groups: string[]; target_groups: string[] }[]
   >([])
   const [coverageNote, setCoverageNote] = useState<string | null>(null)
+  const [pane, setPane] = useState<'diff' | 'users'>('diff')
 
   const handleErr = (e: unknown) => {
     if (e instanceof ApiHttpError && e.status === 401) {
@@ -159,205 +169,222 @@ export function ComparisonPage({
     }
   }
 
+  const versionLabel = (v: Version) =>
+    `${v.label} · ${formatWhen(v.capture_finished_at ?? v.capture_started_at)}`
+
   return (
     <PageShell
-      title="Configuration Comparison"
-      subtitle="Choose a configuration type first. Diff uses stored snapshots of that type. Missing components are Not captured — never Removed."
+      title="Comparison"
+      toolbar={<TypeSelector types={types} value={configType} onChange={setConfigType} />}
+      action={
+        typeAvailable && versions.length >= 2 ? (
+          <PrimaryButton disabled={busy || !pairOk} onClick={() => void run()}>
+            {busy ? 'Comparing…' : 'Compare'}
+          </PrimaryButton>
+        ) : null
+      }
     >
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
+      <div className="flex flex-col gap-4">
         <ErrorText>{err}</ErrorText>
-        <TypeSelector types={types} value={configType} onChange={setConfigType} />
         {!typeAvailable ? (
           <TypeUnavailable label={selectedType?.label || configType} />
-        ) : (
-        <>
-        {versions.length < 2 ? (
-          <p className="text-sm text-zinc-400">Generate at least two Ready {selectedType?.label || 'Permission'} versions before comparing.</p>
-        ) : null}
-
-        <section className="grid gap-3 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:grid-cols-2">
-          <label className="text-xs uppercase tracking-wide text-zinc-500">
-            Previous version
-            <select
-              className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm"
-              value={baseId}
-              onChange={(e) => setBaseId(e.target.value)}
-            >
-              <option value="">Select…</option>
-              {versions.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label} · {v.capture_finished_at ?? v.capture_started_at}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs uppercase tracking-wide text-zinc-500">
-            Target version
-            <select
-              className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm"
-              value={targetId}
-              onChange={(e) => setTargetId(e.target.value)}
-            >
-              <option value="">Select…</option>
-              {versions.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label} · {v.capture_finished_at ?? v.capture_started_at}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex flex-col gap-2 sm:col-span-2">
-            {ALL_COMPONENTS.map((c) => (
-              <label key={c.id} className="flex items-center gap-2 text-sm text-zinc-300">
-                <input
-                  type="checkbox"
-                  className="rounded border-zinc-600"
-                  checked={selected.includes(c.id)}
-                  onChange={() =>
-                    setSelected((cur) => (cur.includes(c.id) ? cur.filter((x) => x !== c.id) : [...cur, c.id]))
-                  }
-                />
-                {c.label}
-              </label>
-            ))}
-          </div>
-          <div className="sm:col-span-2">
-            <PrimaryButton disabled={busy || !pairOk} onClick={() => void run()}>
-              {busy ? 'Comparing…' : 'Compare'}
-            </PrimaryButton>
-          </div>
-        </section>
-
-        {summary ? (
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-medium text-zinc-200">Summary</h2>
-                <p className="text-xs text-zinc-500">{summary.count_unit}</p>
-              </div>
-              {cmpId ? (
-                <a className="text-sm text-violet-300 hover:text-violet-200" href={comparisonDownloadUrl(cmpId)} download>
-                  Download comparison XLSX
-                </a>
-              ) : null}
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {(['added', 'removed', 'modified', 'unchanged'] as const).map((k) => (
-                <div key={k} className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2">
-                  <p className="text-[11px] uppercase tracking-wide text-zinc-500">{k}</p>
-                  <p className="text-lg text-zinc-100">{summary.counts[k] ?? 0}</p>
-                </div>
-              ))}
-            </div>
-            {summary.not_comparable.length > 0 ? (
-              <p className="text-sm text-amber-300/90">
-                Not captured (not counted as removed):{' '}
-                {summary.not_comparable.map((n) => `${n.component}`).join(', ')}
-              </p>
-            ) : null}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-zinc-300">
-                <thead className="text-zinc-500">
-                  <tr>
-                    <th className="py-1">Component</th>
-                    <th>Object</th>
-                    <th>Field</th>
-                    <th>Previous</th>
-                    <th>Target</th>
-                    <th>Change</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-3 text-zinc-600">
-                        No changed entries.
-                      </td>
-                    </tr>
-                  ) : (
-                    rows.map((r, i) => (
-                      <tr key={`${r.object_id}-${r.field}-${i}`} className="border-t border-zinc-800 align-top">
-                        <td className="py-2 pr-2">{r.component}</td>
-                        <td>
-                          {r.object_name}
-                          <span className="block font-mono text-[10px] text-zinc-600">{r.object_id}</span>
-                        </td>
-                        <td>{r.field}</td>
-                        <td className="max-w-[14rem] break-all">{cell(r.previous)}</td>
-                        <td className="max-w-[14rem] break-all">{cell(r.target)}</td>
-                        <td>{r.change_type}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        ) : null}
-
-        <section className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
-          <h2 className="text-sm font-medium text-zinc-200">User comparison</h2>
-          <p className="text-xs text-zinc-500">
-            Search users present in either snapshot. Role union requires role_assignment in both versions.
+        ) : versions.length < 2 ? (
+          <p className="py-10 text-center text-sm text-zinc-500">
+            Need two Ready versions to compare. Generate another snapshot first.
           </p>
-          <div className="flex flex-wrap gap-2">
-            <input
-              className="min-w-[12rem] flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm"
-              placeholder="Search user id / name"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              disabled={!pairOk}
-            />
-            <PrimaryButton disabled={!pairOk} onClick={() => void searchUsers()}>
-              Search
-            </PrimaryButton>
-          </div>
-          {users.length > 0 ? (
-            <ul className="divide-y divide-zinc-800 rounded-lg border border-zinc-800">
-              {users.map((u) => (
-                <li key={u.user_id}>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="min-w-[12rem] flex-1 text-xs text-zinc-500">
+                Previous
+                <select
+                  className="sf-toolbar-select mt-1 w-full"
+                  value={baseId}
+                  onChange={(e) => setBaseId(e.target.value)}
+                >
+                  <option value="">Select…</option>
+                  {versions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {versionLabel(v)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="min-w-[12rem] flex-1 text-xs text-zinc-500">
+                Target
+                <select
+                  className="sf-toolbar-select mt-1 w-full"
+                  value={targetId}
+                  onChange={(e) => setTargetId(e.target.value)}
+                >
+                  <option value="">Select…</option>
+                  {versions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {versionLabel(v)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex flex-wrap gap-2 pb-0.5">
+                {ALL_COMPONENTS.map((c) => (
                   <button
+                    key={c.id}
                     type="button"
-                    className={`w-full px-3 py-2 text-left text-sm hover:bg-zinc-800 ${
-                      pickedUser === u.user_id ? 'bg-violet-950/50 text-violet-100' : 'text-zinc-300'
-                    }`}
-                    onClick={() => void loadUser(u.user_id)}
+                    className={`sf-chip ${selected.includes(c.id) ? 'sf-chip-on' : ''}`}
+                    onClick={() =>
+                      setSelected((cur) => (cur.includes(c.id) ? cur.filter((x) => x !== c.id) : [...cur, c.id]))
+                    }
                   >
-                    {u.display_name || u.user_name || u.user_id}
-                    <span className="ml-2 font-mono text-[11px] text-zinc-500">{u.user_id}</span>
+                    {c.label}
                   </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {coverageNote ? <p className="text-xs text-zinc-500">{coverageNote}</p> : null}
-          {userRoles.length > 0 ? (
-            <table className="w-full text-left text-xs text-zinc-300">
-              <thead className="text-zinc-500">
-                <tr>
-                  <th className="py-1">Role</th>
-                  <th>Change</th>
-                  <th>Previous groups</th>
-                  <th>Target groups</th>
-                </tr>
-              </thead>
-              <tbody>
-                {userRoles.map((r) => (
-                  <tr key={r.role_id} className="border-t border-zinc-800">
-                    <td className="py-2">
-                      {r.role_name}
-                      <span className="block font-mono text-[10px] text-zinc-600">{r.role_id}</span>
-                    </td>
-                    <td>{r.change_type}</td>
-                    <td>{r.previous_groups.join(', ') || '—'}</td>
-                    <td>{r.target_groups.join(', ') || '—'}</td>
-                  </tr>
                 ))}
-              </tbody>
-            </table>
-          ) : null}
-        </section>
-        </>
+              </div>
+            </div>
+
+            <PageTabs
+              tabs={[
+                { id: 'diff', label: 'Changes' },
+                { id: 'users', label: 'Users' },
+              ]}
+              value={pane}
+              onChange={(id) => setPane(id as 'diff' | 'users')}
+            />
+
+            {pane === 'diff' ? (
+              summary ? (
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="grid grid-cols-4 gap-2">
+                      {(['added', 'removed', 'modified', 'unchanged'] as const).map((k) => (
+                        <div key={k} className="sf-stat min-w-[6.5rem]">
+                          <p className="text-[11px] uppercase tracking-wide text-zinc-500">{k}</p>
+                          <p className="sf-stat-n text-zinc-100">{summary.counts[k] ?? 0}</p>
+                        </div>
+                      ))}
+                    </div>
+                    {cmpId ? (
+                      <a
+                        className="sf-row-link"
+                        href={comparisonDownloadUrl(cmpId)}
+                        download
+                      >
+                        Download XLSX
+                      </a>
+                    ) : null}
+                  </div>
+                  {summary.not_comparable.length > 0 ? (
+                    <p className="text-sm text-amber-400">
+                      Not captured: {summary.not_comparable.map((n) => n.component).join(', ')}
+                    </p>
+                  ) : null}
+                  <div className="overflow-x-auto">
+                    <table className="sf-data-table">
+                      <thead>
+                        <tr>
+                          <th>Component</th>
+                          <th>Object</th>
+                          <th>Field</th>
+                          <th>Previous</th>
+                          <th>Target</th>
+                          <th>Change</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-8 text-center text-zinc-500">
+                              No changed entries.
+                            </td>
+                          </tr>
+                        ) : (
+                          rows.map((r, i) => (
+                            <tr key={`${r.object_id}-${r.field}-${i}`}>
+                              <td>{r.component}</td>
+                              <td>
+                                {r.object_name}
+                                <span className="mt-0.5 block font-mono text-[11px] text-zinc-500">{r.object_id}</span>
+                              </td>
+                              <td>{r.field}</td>
+                              <td className="max-w-[14rem] break-all text-zinc-400">{cell(r.previous)}</td>
+                              <td className="max-w-[14rem] break-all">{cell(r.target)}</td>
+                              <td>
+                                <ChangeBadge change={r.change_type} />
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ) : (
+                <p className="py-10 text-center text-sm text-zinc-500">Choose two versions and compare.</p>
+              )
+            ) : (
+              <section className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    className="sf-toolbar-select min-w-[12rem] flex-1"
+                    placeholder="Search user id / name"
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    disabled={!pairOk}
+                  />
+                  <PrimaryButton disabled={!pairOk} onClick={() => void searchUsers()}>
+                    Search
+                  </PrimaryButton>
+                </div>
+                {users.length > 0 ? (
+                  <ul className="divide-y divide-zinc-800 overflow-hidden rounded-xl border border-zinc-800">
+                    {users.map((u) => (
+                      <li key={u.user_id}>
+                        <button
+                          type="button"
+                          className={`w-full px-3 py-2.5 text-left text-sm hover:bg-zinc-800/80 ${
+                            pickedUser === u.user_id ? 'bg-violet-950/50 text-violet-100' : 'text-zinc-300'
+                          }`}
+                          onClick={() => void loadUser(u.user_id)}
+                        >
+                          {u.display_name || u.user_name || u.user_id}
+                          <span className="ml-2 font-mono text-[11px] text-zinc-500">{u.user_id}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="py-6 text-center text-sm text-zinc-500">Search a user in the selected versions.</p>
+                )}
+                {coverageNote ? <p className="text-xs text-zinc-500">{coverageNote}</p> : null}
+                {userRoles.length > 0 ? (
+                  <table className="sf-data-table">
+                    <thead>
+                      <tr>
+                        <th>Role</th>
+                        <th>Change</th>
+                        <th>Previous groups</th>
+                        <th>Target groups</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {userRoles.map((r) => (
+                        <tr key={r.role_id}>
+                          <td>
+                            {r.role_name}
+                            <span className="mt-0.5 block font-mono text-[11px] text-zinc-500">{r.role_id}</span>
+                          </td>
+                          <td>
+                            <ChangeBadge change={r.change_type} />
+                          </td>
+                          <td>{r.previous_groups.join(', ') || '—'}</td>
+                          <td>{r.target_groups.join(', ') || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : null}
+              </section>
+            )}
+          </>
         )}
       </div>
     </PageShell>

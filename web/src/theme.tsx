@@ -64,7 +64,7 @@ export function useTheme(): ThemeContextValue {
   return ctx
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({ compact = false }: { compact?: boolean }) {
   const { theme, toggle } = useTheme()
   const next = theme === 'dark' ? 'light' : 'dark'
   return (
@@ -73,10 +73,14 @@ export function ThemeToggle() {
       onClick={toggle}
       aria-label={`Switch to ${next} theme`}
       title={theme === 'dark' ? 'Light appearance' : 'Dark appearance'}
-      className="inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800/80 px-3 text-sm font-medium text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100"
+      className={
+        compact
+          ? 'sf-icon-btn'
+          : 'inline-flex h-9 items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800/80 px-3 text-sm font-medium text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-zinc-100'
+      }
     >
       {theme === 'dark' ? <IconSun /> : <IconMoon />}
-      <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+      {compact ? null : <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>}
     </button>
   )
 }

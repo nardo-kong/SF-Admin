@@ -71,11 +71,19 @@ export async function authDefaults(): Promise<{ oauth_configured: boolean }> {
   return r.json()
 }
 
-export async function authMe(): Promise<boolean> {
+export type AuthMe = {
+  authenticated: boolean
+  username?: string
+}
+
+export async function authMe(): Promise<AuthMe> {
   const r = await fetch('/api/auth/me', { credentials: 'include' })
-  if (!r.ok) return false
-  const d = await r.json()
-  return Boolean(d.authenticated)
+  if (!r.ok) return { authenticated: false }
+  const d = (await r.json()) as AuthMe
+  return {
+    authenticated: Boolean(d.authenticated),
+    username: typeof d.username === 'string' ? d.username : undefined,
+  }
 }
 
 export type LlmInfo = {
@@ -91,7 +99,10 @@ export async function fetchLlmInfo(): Promise<LlmInfo> {
   return assertOkJson<LlmInfo>(r, 'LLM info failed')
 }
 
-export async function login(body: { username: string; password: string }): Promise<void> {
+export async function login(body: {
+  username: string
+  password: string
+}): Promise<{ username: string }> {
   const r = await fetch('/api/auth/login', {
     method: 'POST',
     credentials: 'include',
@@ -105,6 +116,8 @@ export async function login(body: { username: string; password: string }): Promi
     const err = (await r.json().catch(() => ({}))) as { detail?: unknown }
     throw new Error(formatApiError(err.detail, r.statusText))
   }
+  const d = (await r.json().catch(() => ({}))) as { username?: string }
+  return { username: d.username || body.username }
 }
 
 export async function logout(): Promise<void> {

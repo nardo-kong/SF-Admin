@@ -23,7 +23,11 @@ def test_login_local_demo(client: TestClient):
     assert bad.status_code == 401
     ok = client.post("/api/auth/login", json={"username": "demo", "password": "demo"})
     assert ok.status_code == 200
+    assert ok.json()["username"] == "demo"
     assert authenticate("demo", "demo") == "demo"
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200
+    assert me.json() == {"authenticated": True, "username": "demo"}
 
 
 def test_login_does_not_accept_sf_fields(client: TestClient):

@@ -19,7 +19,18 @@ import {
   type Schedule,
   type Version,
 } from './api'
-import { ErrorText, GhostButton, PageShell, PrimaryButton, TypeSelector, TypeUnavailable } from './ui'
+import {
+  ErrorText,
+  formatWhen,
+  GhostButton,
+  PageShell,
+  PageTabs,
+  PrimaryButton,
+  RowLink,
+  StatusBadge,
+  TypeSelector,
+  TypeUnavailable,
+} from './ui'
 import { WorkbookViewer } from './WorkbookViewer'
 
 type ExecMode = 'now' | 'once' | 'recurring'
@@ -108,7 +119,7 @@ export function GenerationPage({
     const [t, j, v, s] = await Promise.all([
       fetchTypes(),
       listJobs(),
-      listVersions(),
+      listVersions(configType),
       listSchedules(),
     ])
     setTypes(t.types)
@@ -117,7 +128,7 @@ export function GenerationPage({
     setSchedules(s.items)
     setSchedulingAvailable(s.scheduling_available)
     setSchedulingBlocker(s.scheduling_blocker)
-  }, [])
+  }, [configType])
 
   useEffect(() => {
     refresh().catch(handleErr)
@@ -258,69 +269,55 @@ export function GenerationPage({
     )
   }
 
+  const failedJobs = jobs.filter((j) => j.status === 'failed').slice(0, 5)
+
   return (
     <PageShell
-      title="Configuration Generation"
-      subtitle="Capture an immutable Permission version from live SuccessFactors. Generate now, once, or on a recurring schedule — all use the server OAuth credential."
+      title="Generation"
+      toolbar={<TypeSelector types={types} value={configType} onChange={setConfigType} />}
       action={
         <PrimaryButton onClick={openWizard} disabled={configType !== 'permission'}>
-          Generate Configuration
+          Generate
         </PrimaryButton>
       }
     >
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+      <div className="flex flex-col gap-4">
         <ErrorText>{err}</ErrorText>
-        {!schedulingAvailable && schedulingBlocker ? (
-          <p className="rounded-lg border border-amber-800/80 bg-amber-950/40 px-3 py-2 text-sm text-amber-200">
-            {schedulingBlocker}
-          </p>
-        ) : null}
         {liveJob ? (
           <p className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-sm text-zinc-300">
-            Job {liveJob.id} · {liveJob.status}
-            {liveJob.stage ? ` · ${liveJob.stage}` : ''}
+            <StatusBadge status={liveJob.status} />
+            <span className="ml-2">{liveJob.stage || 'Running'}</span>
             {liveJob.error_message ? (
-              <span className="mt-1 block text-red-400">{liveJob.error_message}</span>
+              <span className="mt-1 block truncate text-red-400" title={liveJob.error_message}>
+                {liveJob.error_message}
+              </span>
             ) : (
-              <span className="mt-1 block text-xs text-zinc-500">You can leave this page; the job keeps running.</span>
+              <span className="ml-2 text-xs text-zinc-500">You can leave this page.</span>
             )}
           </p>
         ) : null}
-
-        <TypeSelector types={types} value={configType} onChange={setConfigType} />
 
         {configType !== 'permission' ? (
           <TypeUnavailable label={types.find((t) => t.id === configType)?.label || configType} />
         ) : (
         <>
-        <div className="flex gap-1 border-b border-zinc-800">
-          {([
-            ['versions', 'Versions'],
-            ['schedules', 'Scheduled Jobs'],
-          ] as const).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`-mb-px border-b-2 px-3 py-2 text-sm ${
-                tab === id
-                  ? 'border-violet-500 text-zinc-100'
-                  : 'border-transparent text-zinc-500 hover:text-zinc-300'
-              }`}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <PageTabs
+          tabs={[
+            { id: 'versions', label: `Versions (${versions.length})` },
+            { id: 'schedules', label: `Schedules (${schedules.length})` },
+          ]}
+          value={tab}
+          onChange={(id) => setTab(id as TabId)}
+        />
 
         {tab === 'versions' ? (
           <section className="overflow-x-auto">
-            <table className="w-full min-w-[40rem] text-left text-xs text-zinc-300">
-              <thead className="text-zinc-500">
+            <table className="sf-data-table min-w-[44rem]">
+              <thead>
                 <tr>
-                  <th className="py-1">Version</th>
-                  <th>Components</th>
-                  <th>Captured at</th>
+                  <th>Version</th>
+                  <th>Scope</th>
+                  <th>Captured</th>
                   <th>Trigger</th>
                   <th>Status</th>
                   <th />
@@ -329,74 +326,55 @@ export function GenerationPage({
               <tbody>
                 {versions.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-6 text-zinc-600">
-                      No Ready versions yet. Use Generate Configuration to capture one.
+                    <td colSpan={6} className="py-10 text-center text-zinc-500">
+                      No versions yet. Generate to capture one.
                     </td>
                   </tr>
                 ) : (
                   versions.map((v) => (
-                    <tr key={v.id} className="border-t border-zinc-800">
-                      <td className="py-2 pr-2 font-medium text-zinc-200">{v.label}</td>
+                    <tr key={v.id}>
+                      <td className="font-medium text-zinc-100">{v.label}</td>
                       <td>{formatComponents(v.components)}</td>
-                      <td>{v.capture_finished_at ?? v.capture_started_at}</td>
+                      <td>{formatWhen(v.capture_finished_at ?? v.capture_started_at)}</td>
                       <td>{formatTrigger(v.trigger)}</td>
-                      <td className="capitalize">{v.status}</td>
-                      <td className="space-x-3 text-right">
-                        <button
-                          type="button"
-                          className="text-violet-300 hover:text-violet-200"
-                          onClick={() => setViewingVersionId(v.id)}
-                        >
-                          View
-                        </button>
-                        <a className="text-violet-300 hover:text-violet-200" href={versionDownloadUrl(v.id)} download>
-                          Download
-                        </a>
-                        {onCompare ? (
-                          <button
-                            type="button"
-                            className="text-violet-300 hover:text-violet-200"
-                            onClick={() => onCompare(v.id)}
-                          >
-                            Compare
-                          </button>
-                        ) : null}
+                      <td>
+                        <StatusBadge status={v.status} />
+                      </td>
+                      <td className="space-x-3 whitespace-nowrap text-right">
+                        <RowLink onClick={() => setViewingVersionId(v.id)}>View</RowLink>
+                        <RowLink href={versionDownloadUrl(v.id)}>Download</RowLink>
+                        {onCompare ? <RowLink onClick={() => onCompare(v.id)}>Compare</RowLink> : null}
                       </td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
-            {jobs.some((j) => j.status === 'failed') ? (
-              <div className="mt-6">
-                <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Failed jobs</h3>
-                <ul className="space-y-1 text-xs text-zinc-400">
-                  {jobs
-                    .filter((j) => j.status === 'failed')
-                    .slice(0, 8)
-                    .map((j) => (
-                      <li key={j.id}>
-                        <span className="font-mono text-[11px] text-zinc-500">{j.id}</span>
-                        {' · '}
-                        {j.error_message || j.error_code || 'failed'}
-                      </li>
-                    ))}
+            {failedJobs.length > 0 ? (
+              <details className="mt-4 text-sm text-zinc-500">
+                <summary className="cursor-pointer text-red-400">
+                  {failedJobs.length} failed job{failedJobs.length === 1 ? '' : 's'}
+                </summary>
+                <ul className="mt-2 space-y-1">
+                  {failedJobs.map((j) => (
+                    <li key={j.id} className="truncate" title={j.error_message || j.error_code || 'failed'}>
+                      {j.error_message || j.error_code || 'failed'}
+                    </li>
+                  ))}
                 </ul>
-              </div>
+              </details>
             ) : null}
           </section>
         ) : (
           <section className="overflow-x-auto">
-            <table className="w-full min-w-[48rem] text-left text-xs text-zinc-300">
-              <thead className="text-zinc-500">
+            <table className="sf-data-table min-w-[52rem]">
+              <thead>
                 <tr>
-                  <th className="py-1">Name</th>
-                  <th>Type</th>
-                  <th>Components</th>
+                  <th>Name</th>
+                  <th>Scope</th>
                   <th>Schedule</th>
-                  <th>Time zone</th>
-                  <th>Next run</th>
-                  <th>Last run</th>
+                  <th>Next</th>
+                  <th>Last</th>
                   <th>Status</th>
                   <th />
                 </tr>
@@ -404,44 +382,44 @@ export function GenerationPage({
               <tbody>
                 {schedules.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-6 text-zinc-600">
-                      No scheduled jobs. Generate Configuration can create a once or recurring schedule.
+                    <td colSpan={7} className="py-10 text-center text-zinc-500">
+                      No schedules yet. Generate can create a once or recurring job.
                     </td>
                   </tr>
                 ) : (
                   schedules.map((s) => (
-                    <tr key={s.id} className="border-t border-zinc-800 align-top">
-                      <td className="py-2 pr-2">{s.name}</td>
-                      <td>Permission</td>
+                    <tr key={s.id}>
+                      <td className="font-medium text-zinc-100">{s.name}</td>
                       <td>{formatComponents(s.components)}</td>
-                      <td>{formatScheduleRule(s)}</td>
-                      <td>{s.timezone}</td>
-                      <td>{s.next_run_at ?? '—'}</td>
-                      <td>{s.last_run_at ?? '—'}</td>
                       <td>
-                        {s.status}
-                        {s.missed_count ? ` · missed ${s.missed_count}` : ''}
+                        {formatScheduleRule(s)}
+                        <span className="mt-0.5 block text-xs text-zinc-500">{s.timezone}</span>
                       </td>
-                      <td className="space-x-2 whitespace-nowrap text-right">
-                        <GhostButton onClick={() => setHistoryFor(historyFor === s.id ? null : s.id)}>
-                          History
-                        </GhostButton>
-                        <GhostButton
+                      <td>{formatWhen(s.next_run_at)}</td>
+                      <td>{formatWhen(s.last_run_at)}</td>
+                      <td>
+                        <StatusBadge status={s.status} />
+                        {s.missed_count ? (
+                          <span className="ml-1 text-xs text-amber-400">missed {s.missed_count}</span>
+                        ) : null}
+                      </td>
+                      <td className="space-x-3 whitespace-nowrap text-right">
+                        <RowLink onClick={() => setHistoryFor(historyFor === s.id ? null : s.id)}>History</RowLink>
+                        <RowLink
                           onClick={() =>
                             void patchSchedule(s.id, { enabled: !s.enabled }).then(refresh).catch(handleErr)
                           }
                         >
                           {s.enabled ? 'Pause' : 'Resume'}
-                        </GhostButton>
-                        <GhostButton
-                          disabled={!schedulingAvailable}
-                          onClick={() => void runSchedule(s.id).then(refresh).catch(handleErr)}
-                        >
-                          Run now
-                        </GhostButton>
-                        <GhostButton onClick={() => void deleteSchedule(s.id).then(refresh).catch(handleErr)}>
+                        </RowLink>
+                        {schedulingAvailable ? (
+                          <RowLink onClick={() => void runSchedule(s.id).then(refresh).catch(handleErr)}>
+                            Run
+                          </RowLink>
+                        ) : null}
+                        <RowLink onClick={() => void deleteSchedule(s.id).then(refresh).catch(handleErr)}>
                           Delete
-                        </GhostButton>
+                        </RowLink>
                       </td>
                     </tr>
                   ))
@@ -449,20 +427,21 @@ export function GenerationPage({
               </tbody>
             </table>
             {historyFor ? (
-              <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
-                <p className="mb-2 text-xs text-zinc-500">
-                  Job history for {schedules.find((s) => s.id === historyFor)?.name || historyFor}
+              <div className="mt-4 rounded-xl border border-zinc-800 p-3 text-sm">
+                <p className="mb-2 text-zinc-500">
+                  {schedules.find((s) => s.id === historyFor)?.name || 'Schedule'}
                 </p>
                 {historyJobs.length === 0 ? (
-                  <p className="text-xs text-zinc-600">No executions yet.</p>
+                  <p className="text-zinc-500">No executions yet.</p>
                 ) : (
-                  <ul className="space-y-1 text-xs text-zinc-300">
+                  <ul className="space-y-1 text-zinc-300">
                     {historyJobs.map((j) => (
                       <li key={j.id}>
-                        {j.id} · {j.status}
-                        {j.stage ? ` · ${j.stage}` : ''}
-                        {j.version_id ? ` · ${j.version_id}` : ''}
-                        {j.error_message ? <span className="text-red-400"> · {j.error_message}</span> : null}
+                        <StatusBadge status={j.status} />
+                        <span className="ml-2">{formatWhen(j.finished_at || j.started_at)}</span>
+                        {j.error_message ? (
+                          <span className="ml-2 truncate text-red-400">{j.error_message}</span>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

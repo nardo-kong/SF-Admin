@@ -33,71 +33,20 @@ import {
 import { CleanupPage } from './configuration/CleanupPage'
 import { ComparisonPage } from './configuration/ComparisonPage'
 import { GenerationPage } from './configuration/GenerationPage'
+import { PlatformHub } from './platform/PlatformHub'
+import {
+  IconChat,
+  IconChevron,
+  IconCleanup,
+  IconCompare,
+  IconConfig,
+  IconGenerate,
+  IconGrid,
+  IconHome,
+  IconUsers,
+} from './shell/navIcons'
 import { ThemeToggle } from './theme'
 import { UserManagementPage } from './user-management/UserManagementPage'
-
-/** IDE-style panel icons (Cursor / VS Code–like layout toggles). */
-function IconPanelLeft({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden
-    >
-      <rect x="3" y="3" width="18" height="18" rx="2" stroke="currentColor" strokeWidth="2" />
-      <line x1="9" y1="3" x2="9" y2="21" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  )
-}
-
-function IconPanelRight({ className }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden
-    >
-      <rect x="3" y="3" width="18" height="18" rx="2" stroke="currentColor" strokeWidth="2" />
-      <line x1="15" y1="3" x2="15" y2="21" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  )
-}
-
-function HeaderToggle({
-  pressed,
-  label,
-  side,
-  onClick,
-}: {
-  pressed: boolean
-  label: string
-  side: 'left' | 'right'
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      onClick={onClick}
-      className={`inline-flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors ${
-        pressed
-          ? 'bg-violet-600/90 text-white'
-          : 'border border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100'
-      }`}
-    >
-      {side === 'left' ? <IconPanelLeft /> : <IconPanelRight />}
-      <span>{label}</span>
-    </button>
-  )
-}
 
 function jobProgressLines(jp: JobProgress | null): { title: string; sub: string } {
   if (!jp || jp.phase === 'idle') {
@@ -147,7 +96,7 @@ function chatExportStorageKey(sessionId: string) {
   return `sfadmin_chat_export_json_${sessionId}`
 }
 
-function LoginScreen({ onDone }: { onDone: () => void }) {
+function LoginScreen({ onDone }: { onDone: (username: string) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [oauthConfigured, setOauthConfigured] = useState<boolean | null>(null)
@@ -169,8 +118,8 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
     setErr(null)
     setBusy(true)
     try {
-      await login({ username, password })
-      onDone()
+      const out = await login({ username, password })
+      onDone(out.username)
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Login failed')
     } finally {
@@ -187,10 +136,10 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
         onSubmit={submit}
         className="w-full max-w-md space-y-4 rounded-xl border border-zinc-800 bg-zinc-900/80 p-8 shadow-xl"
       >
-        <h1 className="text-xl font-semibold text-zinc-100">SF Admin</h1>
+        <h1 className="text-xl font-semibold text-zinc-100">SF AI</h1>
         <p className="text-sm text-zinc-400">
-          Sign in with a local console account. SuccessFactors is connected by the
-          server OAuth credential, not this form.
+          Sign in to the SuccessFactors AI platform. SuccessFactors itself is
+          connected by the server OAuth credential, not this form.
         </p>
         <label className="block text-left text-xs text-zinc-500 uppercase tracking-wide">
           Username
@@ -303,8 +252,10 @@ function MessageBubble({ m }: { m: ChatMessage }) {
 
 function ChatWorkspace({
   onLogout,
+  onBackToPlatform,
 }: {
   onLogout: () => void
+  onBackToPlatform: () => void
 }) {
   const [sessions, setSessions] = useState<SessionListItem[]>([])
   const [sessionId, setSessionId] = useState<string | null>(null)
@@ -315,9 +266,9 @@ function ChatWorkspace({
   const [jobProgress, setJobProgress] = useState<JobProgress | null>(null)
   const [mainView, setMainView] = useState<MainViewId>('home')
   const [compareTargetId, setCompareTargetId] = useState<string | null>(null)
-  const [configExpanded, setConfigExpanded] = useState(true)
   const [leftNavOpen, setLeftNavOpen] = useState(true)
-  const [rightPanelOpen, setRightPanelOpen] = useState(true)
+  const [configExpanded, setConfigExpanded] = useState(false)
+  const [rightPanelOpen, setRightPanelOpen] = useState(false)
   const [workplaceExports, setWorkplaceExports] = useState<WorkplaceExportItem[]>([])
   /** Empty string = server picks latest snapshot for this session. */
   const [chatContextJson, setChatContextJson] = useState('')
@@ -371,8 +322,13 @@ function ChatWorkspace({
   }, [refreshWorkplaceExports, sessionId])
 
   useEffect(() => {
-    if (CONFIG_VIEWS.includes(mainView)) setConfigExpanded(true)
-  }, [mainView])
+    if (!rightPanelOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRightPanelOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [rightPanelOpen])
 
   useEffect(() => {
     void fetchLlmInfo()
@@ -808,175 +764,193 @@ function ChatWorkspace({
     if (CONFIG_VIEWS.includes(id)) setConfigExpanded(true)
   }
 
-  const navBtn = (active: boolean) =>
-    `w-full rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
-      active
-        ? 'bg-violet-600/90 text-white'
-        : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-    }`
-
-  const moduleBtn = (active: boolean) =>
-    `flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-zinc-800/90 ${
-      active ? 'bg-zinc-800/50 text-violet-200' : 'text-zinc-300'
-    }`
-
-  const subNavBtn = (active: boolean) =>
-    `w-full rounded-md py-1.5 pl-3 pr-2 text-left text-sm transition-colors ${
-      active ? 'bg-violet-600/25 text-violet-200' : 'text-zinc-500 hover:bg-zinc-800/80 hover:text-zinc-300'
-    }`
+  const navItem = (active: boolean, tone?: 'gen' | 'cmp' | 'cln') =>
+    `sf-nav-item ${active ? 'sf-nav-item-active' : ''} ${active && tone ? `sf-nav-item-${tone}` : ''}`
 
   return (
     <div className="flex h-screen flex-col bg-zinc-950 text-zinc-100">
-      <header className="sf-shell-header flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-900 px-4 py-2.5">
-        <h1 className="min-w-0 truncate text-base font-semibold tracking-tight text-zinc-100 sm:text-lg">
-          SuccessFactors Administration Console
-        </h1>
-        <div className="flex shrink-0 items-center gap-2">
-          <HeaderToggle
-            side="left"
-            label="Nav"
-            pressed={leftNavOpen}
-            onClick={() => setLeftNavOpen((o) => !o)}
-          />
-          <HeaderToggle
-            side="right"
-            label="Assistant"
-            pressed={rightPanelOpen}
+      <header className="sf-shell-header flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-900 px-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            className="sf-icon-btn"
+            title="Back to SF AI platform"
+            aria-label="Back to SF AI platform"
+            onClick={onBackToPlatform}
+          >
+            <IconGrid />
+          </button>
+          <span className="sf-hub-mark hidden sm:inline-flex" aria-hidden>
+            SF
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold tracking-tight text-zinc-100">Admin Ops</p>
+            <p className="hidden text-[11px] text-zinc-500 sm:block">SuccessFactors configuration</p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            className="sf-icon-btn"
+            title={rightPanelOpen ? 'Close Assistant' : 'Open Assistant'}
+            aria-label={rightPanelOpen ? 'Close Assistant' : 'Open Assistant'}
+            aria-pressed={rightPanelOpen}
             onClick={() => setRightPanelOpen((o) => !o)}
-          />
-          <ThemeToggle />
+          >
+            <IconChat />
+          </button>
+          <ThemeToggle compact />
           <button
             type="button"
             onClick={() => void logout().then(onLogout)}
-            className="rounded-lg px-3 py-1.5 text-sm text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
+            className="rounded-lg px-2.5 py-1.5 text-sm text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
           >
             Sign out
           </button>
         </div>
       </header>
 
-      <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <aside
-          className={`flex shrink-0 flex-col border-zinc-800 bg-zinc-900/60 transition-[width] duration-200 ease-out md:border-r ${
-            leftNavOpen
-              ? 'pointer-events-auto w-full border-b opacity-100 md:w-56 md:border-b-0'
-              : 'pointer-events-none h-0 w-full overflow-hidden border-0 opacity-0 md:h-auto md:w-0'
+          className={`sf-nav-aside flex shrink-0 flex-col border-r border-zinc-800 transition-[width] duration-200 ease-out ${
+            leftNavOpen ? 'w-[13.5rem]' : 'sf-nav-collapsed w-14'
           }`}
           aria-label="Main navigation"
-          aria-hidden={!leftNavOpen}
         >
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Menu</p>
+          <button
+            type="button"
+            className="sf-nav-collapse"
+            title={leftNavOpen ? 'Collapse menu' : 'Expand menu'}
+            aria-label={leftNavOpen ? 'Collapse menu' : 'Expand menu'}
+            aria-pressed={!leftNavOpen}
+            onClick={() => setLeftNavOpen((o) => !o)}
+          >
+            <IconChevron left={leftNavOpen} />
+          </button>
+          <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1.5 py-3">
             <button
               type="button"
-              className="rounded-md px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-              onClick={() => setLeftNavOpen(false)}
-            >
-              Hide
-            </button>
-          </div>
-          <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2">
-            <button
-              type="button"
-              className={navBtn(mainView === 'home')}
+              className={navItem(mainView === 'home')}
+              title="Home"
               onClick={() => goTo('home')}
             >
-              Home
+              <span className="sf-nav-icon">
+                <IconHome />
+              </span>
+              <span className="sf-nav-label truncate">Home</span>
             </button>
             <button
               type="button"
-              className={`mt-2 ${moduleBtn(mainView === 'user-management')}`}
+              className={navItem(mainView === 'user-management')}
+              title="User Management"
               onClick={() => goTo('user-management')}
             >
-              User Management
+              <span className="sf-nav-icon">
+                <IconUsers />
+              </span>
+              <span className="sf-nav-label truncate">User Management</span>
             </button>
-            <div className="mt-1">
-              <button
-                type="button"
-                className={moduleBtn(CONFIG_VIEWS.includes(mainView))}
-                aria-expanded={configExpanded}
-                onClick={() => setConfigExpanded((e) => !e)}
-              >
-                <span>Configuration</span>
-                <span className="text-xs text-zinc-500" aria-hidden>
-                  {configExpanded ? '▼' : '▶'}
-                </span>
-              </button>
-              {configExpanded ? (
-                <div
-                  className="mt-1 ml-2 flex flex-col gap-0.5 border-l border-zinc-700/80 pl-2"
-                  role="group"
-                  aria-label="Configuration"
+            <button
+              type="button"
+              className={`${navItem(CONFIG_VIEWS.includes(mainView) && !configExpanded)} mt-1`}
+              title="Configuration"
+              aria-expanded={configExpanded}
+              onClick={() => {
+                setConfigExpanded((open) => !open)
+                if (!leftNavOpen) setLeftNavOpen(true)
+              }}
+            >
+              <span className="sf-nav-icon">
+                <IconConfig />
+              </span>
+              <span className="sf-nav-label min-w-0 flex-1 truncate">Configuration</span>
+              <span className={`sf-nav-folder-chevron ${configExpanded ? 'open' : ''}`} aria-hidden>
+                <IconChevron />
+              </span>
+            </button>
+            {configExpanded ? (
+              <div className="sf-nav-children" role="group" aria-label="Configuration">
+                <button
+                  type="button"
+                  className={navItem(mainView === 'generation', 'gen')}
+                  onClick={() => goTo('generation')}
+                  title="Generation"
                 >
-                  <button
-                    type="button"
-                    className={subNavBtn(mainView === 'generation')}
-                    onClick={() => goTo('generation')}
-                  >
-                    Generation
-                  </button>
-                  <button
-                    type="button"
-                    className={subNavBtn(mainView === 'comparison')}
-                    onClick={() => goTo('comparison')}
-                  >
-                    Comparison
-                  </button>
-                  <button
-                    type="button"
-                    className={subNavBtn(mainView === 'cleanup')}
-                    onClick={() => goTo('cleanup')}
-                  >
-                    Cleanup
-                  </button>
-                </div>
-              ) : null}
-            </div>
+                  <span className="sf-nav-icon">
+                    <IconGenerate />
+                  </span>
+                  <span className="sf-nav-label truncate">Generation</span>
+                </button>
+                <button
+                  type="button"
+                  className={navItem(mainView === 'comparison', 'cmp')}
+                  onClick={() => goTo('comparison')}
+                  title="Comparison"
+                >
+                  <span className="sf-nav-icon">
+                    <IconCompare />
+                  </span>
+                  <span className="sf-nav-label truncate">Comparison</span>
+                </button>
+                <button
+                  type="button"
+                  className={navItem(mainView === 'cleanup', 'cln')}
+                  onClick={() => goTo('cleanup')}
+                  title="Cleanup"
+                >
+                  <span className="sf-nav-icon">
+                    <IconCleanup />
+                  </span>
+                  <span className="sf-nav-label truncate">Cleanup</span>
+                </button>
+              </div>
+            ) : null}
           </nav>
         </aside>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {mainView === 'home' ? (
-            <div className="flex min-h-0 flex-1 flex-col overflow-auto px-6 py-12">
-              <div className="mx-auto w-full max-w-3xl">
-                <p className="text-center text-xl font-medium text-zinc-300 sm:text-2xl">
-                  Welcome to SuccessFactors Admin
+            <div className="flex min-h-0 flex-1 flex-col overflow-auto px-8 py-8">
+              <div className="mx-auto w-full max-w-5xl">
+                <h2 className="text-2xl font-semibold tracking-tight text-zinc-100">Home</h2>
+                <p className="mt-1 text-sm text-zinc-500">
+                  Configuration tools are live. User Management is reserved for the next release.
                 </p>
-                <p className="mt-3 text-center text-sm text-zinc-500">
-                  Two modules sit under Home. User Management is first; Configuration holds
-                  Generation, Comparison, and Cleanup.
-                </p>
-                <div className="mt-8 grid gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-5 text-left hover:border-zinc-700 hover:bg-zinc-900/70"
-                    onClick={() => goTo('user-management')}
-                  >
-                    <p className="text-sm font-medium text-zinc-200">User Management</p>
-                    <p className="mt-1 text-xs text-zinc-500">Coming soon</p>
+                <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <button type="button" className="sf-home-tile" onClick={() => goTo('generation')}>
+                    <span className="sf-home-tile-icon sf-tile-gen">
+                      <IconGenerate />
+                    </span>
+                    <p className="mt-3 text-sm font-semibold text-zinc-100">Generation</p>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+                      Capture immutable Permission versions now or on a schedule.
+                    </p>
                   </button>
-                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-5">
-                    <p className="text-sm font-medium text-zinc-200">Configuration</p>
-                    <p className="mt-1 text-xs text-zinc-500">Permission versions, diffs, and cleanup</p>
-                    <div className="mt-3 flex flex-col gap-1">
-                      {(
-                        [
-                          ['generation', 'Generation'],
-                          ['comparison', 'Comparison'],
-                          ['cleanup', 'Cleanup'],
-                        ] as const
-                      ).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          className="rounded-md px-2 py-1.5 text-left text-sm text-violet-300 hover:bg-zinc-800 hover:text-violet-200"
-                          onClick={() => goTo(id)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <button type="button" className="sf-home-tile" onClick={() => goTo('comparison')}>
+                    <span className="sf-home-tile-icon sf-tile-cmp">
+                      <IconCompare />
+                    </span>
+                    <p className="mt-3 text-sm font-semibold text-zinc-100">Comparison</p>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+                      Diff two historical snapshots without treating missing data as removed.
+                    </p>
+                  </button>
+                  <button type="button" className="sf-home-tile" onClick={() => goTo('cleanup')}>
+                    <span className="sf-home-tile-icon sf-tile-cln">
+                      <IconCleanup />
+                    </span>
+                    <p className="mt-3 text-sm font-semibold text-zinc-100">Cleanup</p>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+                      Scan live groups and roles. Deletes stay off until writes are enabled.
+                    </p>
+                  </button>
+                  <button type="button" className="sf-home-tile" onClick={() => goTo('user-management')}>
+                    <span className="sf-home-tile-icon sf-tile-usr">
+                      <IconUsers />
+                    </span>
+                    <p className="mt-3 text-sm font-semibold text-zinc-100">User Management</p>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-500">Coming soon</p>
+                  </button>
                 </div>
               </div>
             </div>
@@ -996,47 +970,53 @@ function ChatWorkspace({
           ) : null}
           {mainView === 'cleanup' ? <CleanupPage onLogout={onLogout} /> : null}
         </div>
-
-        <aside
-          className={`flex shrink-0 flex-col border-zinc-800 bg-zinc-950 transition-[width] duration-200 ease-out md:border-l ${
-            rightPanelOpen
-              ? 'pointer-events-auto h-[min(42vh,22rem)] min-h-[16rem] w-full border-t opacity-100 md:h-auto md:min-h-0 md:w-[26rem] md:border-t-0'
-              : 'pointer-events-none h-0 w-full overflow-hidden border-0 opacity-0 md:h-auto md:w-0'
-          }`}
-          aria-label="Assistant"
-          aria-hidden={!rightPanelOpen}
-        >
-          <div className="flex shrink-0 items-start justify-between gap-2 border-b border-zinc-800 px-3 py-2">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-zinc-400">Assistant</p>
-              <p className="text-[11px] text-zinc-600 break-all" title={llmSubtitle}>
-                {llmSubtitle}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="shrink-0 rounded-md px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-              onClick={() => setRightPanelOpen(false)}
-            >
-              Hide
-            </button>
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col">{chatPanel}</div>
-        </aside>
-
       </div>
+
+      <aside
+        className={`sf-assistant-drawer ${rightPanelOpen ? 'open' : ''}`}
+        aria-label="Assistant"
+        aria-hidden={!rightPanelOpen}
+      >
+        <div className="flex shrink-0 items-start justify-between gap-2 border-b border-zinc-800 px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-zinc-100">Assistant</p>
+            <p className="text-[11px] text-zinc-500 break-all" title={llmSubtitle}>
+              {llmSubtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="sf-icon-btn"
+            title="Close Assistant"
+            aria-label="Close Assistant"
+            onClick={() => setRightPanelOpen(false)}
+          >
+            ×
+          </button>
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col">{chatPanel}</div>
+      </aside>
     </div>
   )
 }
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null)
+  const [username, setUsername] = useState('')
+  const [workspace, setWorkspace] = useState<'hub' | 'admin'>('hub')
+
   const handleLogout = useCallback(() => {
     setAuthed(false)
+    setUsername('')
+    setWorkspace('hub')
   }, [])
 
   useEffect(() => {
-    authMe().then(setAuthed)
+    authMe().then((me) => {
+      setAuthed(me.authenticated)
+      setUsername(me.username || '')
+      if (me.authenticated) setWorkspace('hub')
+    })
   }, [])
 
   if (authed === null) {
@@ -1048,8 +1028,26 @@ export default function App() {
   }
 
   if (!authed) {
-    return <LoginScreen onDone={() => setAuthed(true)} />
+    return (
+      <LoginScreen
+        onDone={(name) => {
+          setUsername(name)
+          setWorkspace('hub')
+          setAuthed(true)
+        }}
+      />
+    )
   }
 
-  return <ChatWorkspace onLogout={handleLogout} />
+  if (workspace === 'hub') {
+    return (
+      <PlatformHub
+        username={username}
+        onOpenAdmin={() => setWorkspace('admin')}
+        onLogout={handleLogout}
+      />
+    )
+  }
+
+  return <ChatWorkspace onLogout={handleLogout} onBackToPlatform={() => setWorkspace('hub')} />
 }

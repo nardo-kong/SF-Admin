@@ -1,6 +1,13 @@
 import type { ReactNode } from 'react'
 import type { ConfigType } from './api'
 
+export function formatWhen(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
 export function TypeSelector({
   types,
   value,
@@ -11,32 +18,27 @@ export function TypeSelector({
   onChange: (id: string) => void
 }) {
   return (
-    <label className="block max-w-sm text-xs uppercase tracking-wide text-zinc-500">
-      Configuration type
-      <select
-        className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {types.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.label}
-            {t.coming_soon || !t.available ? ' (Coming soon)' : ''}
-          </option>
-        ))}
-      </select>
-    </label>
+    <select
+      aria-label="Configuration type"
+      className="sf-toolbar-select"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      {types.map((t) => (
+        <option key={t.id} value={t.id}>
+          {t.label}
+          {t.coming_soon || !t.available ? ' (soon)' : ''}
+        </option>
+      ))}
+    </select>
   )
 }
 
 export function TypeUnavailable({ label }: { label: string }) {
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-4 py-8">
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-5 py-10 text-center">
       <p className="text-sm font-medium text-zinc-200">{label} is coming soon</p>
-      <p className="mt-2 text-sm text-zinc-500">
-        Permission is the only configuration type available in this release. Employee Central and other
-        modules will use this same selector when they ship — they are not run as Permission.
-      </p>
+      <p className="mt-1 text-sm text-zinc-500">Only Permission is available in this release.</p>
     </div>
   )
 }
@@ -45,25 +47,70 @@ export function PageShell({
   title,
   subtitle,
   action,
+  toolbar,
   children,
 }: {
   title: string
   subtitle?: string
   action?: ReactNode
+  toolbar?: ReactNode
   children: ReactNode
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-start justify-between gap-3 border-b border-zinc-800 px-6 py-3">
-        <div className="min-w-0">
-          <h1 className="text-sm font-medium text-zinc-200">{title}</h1>
-          {subtitle ? <p className="mt-1 text-xs text-zinc-500 whitespace-pre-wrap">{subtitle}</p> : null}
-        </div>
-        {action ? <div className="shrink-0">{action}</div> : null}
+      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-zinc-800 px-6 py-3">
+        <h1 className="text-lg font-semibold tracking-tight text-zinc-100">{title}</h1>
+        {toolbar}
+        {subtitle ? <p className="w-full text-xs text-zinc-500 sm:w-auto">{subtitle}</p> : null}
+        {action ? <div className="ml-auto flex shrink-0 items-center gap-2">{action}</div> : null}
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-6">{children}</div>
     </div>
   )
+}
+
+export function PageTabs({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: { id: string; label: string }[]
+  value: string
+  onChange: (id: string) => void
+}) {
+  return (
+    <div className="sf-tabs">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          className={`sf-tab ${value === t.id ? 'sf-tab-on' : ''}`}
+          onClick={() => onChange(t.id)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function StatusBadge({ status }: { status: string }) {
+  const s = status.toLowerCase()
+  const tone =
+    s === 'ready' || s === 'succeeded' || s === 'completed' || s === 'ok'
+      ? 'ok'
+      : s === 'failed' || s === 'error'
+        ? 'bad'
+        : s === 'running' || s === 'queued' || s === 'scanning' || s === 'pending'
+          ? 'busy'
+          : 'muted'
+  return <span className={`sf-badge sf-badge-${tone}`}>{status}</span>
+}
+
+export function ChangeBadge({ change }: { change: string }) {
+  const s = change.toLowerCase()
+  const tone = s.includes('add') ? 'ok' : s.includes('remov') ? 'bad' : s.includes('mod') ? 'busy' : 'muted'
+  return <span className={`sf-badge sf-badge-${tone}`}>{change}</span>
 }
 
 export function ErrorText({ children }: { children: ReactNode }) {
@@ -114,6 +161,30 @@ export function GhostButton({
       onClick={onClick}
       className="rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
     >
+      {children}
+    </button>
+  )
+}
+
+export function RowLink({
+  children,
+  onClick,
+  href,
+}: {
+  children: ReactNode
+  onClick?: () => void
+  href?: string
+}) {
+  const className = 'sf-row-link'
+  if (href) {
+    return (
+      <a className={className} href={href} download>
+        {children}
+      </a>
+    )
+  }
+  return (
+    <button type="button" className={className} onClick={onClick}>
       {children}
     </button>
   )
