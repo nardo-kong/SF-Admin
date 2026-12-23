@@ -214,6 +214,19 @@ def diff_maps(
         for field in compare_fields:
             if field == name_field:
                 continue
+            if field == "grants" and isinstance(p.get(field), dict) and isinstance(t.get(field), dict):
+                nested = _diff_grant_map(
+                    p.get(field) or {},
+                    t.get(field) or {},
+                    component=component,
+                    object_kind=object_kind,
+                    object_id=key,
+                    object_name=t.get(name_field) or key,
+                )
+                if nested:
+                    field_changes.append(field)
+                    rows.extend(nested)
+                continue
             if not _eq(p.get(field), t.get(field)):
                 field_changes.append(field)
                 rows.append(
@@ -257,6 +270,42 @@ def diff_maps(
     return rows
 
 
+def _diff_grant_map(
+    previous: dict[str, Any],
+    target: dict[str, Any],
+    *,
+    component: str,
+    object_kind: str,
+    object_id: str,
+    object_name: str,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for role in sorted(set(previous) | set(target), key=str):
+        pv = previous.get(role)
+        tv = target.get(role)
+        if _eq(pv, tv):
+            continue
+        if pv is None:
+            change = "added"
+        elif tv is None:
+            change = "removed"
+        else:
+            change = "modified"
+        rows.append(
+            {
+                "component": component,
+                "object_kind": object_kind,
+                "object_id": object_id,
+                "object_name": object_name,
+                "field": role,
+                "previous": None if pv is None else _canon(pv),
+                "target": None if tv is None else _canon(tv),
+                "change_type": change,
+            }
+        )
+    return rows
+
+
 def _is_model_snapshot(snap: dict[str, Any]) -> bool:
     return "catalog" in snap and "roles" in snap
 
@@ -270,6 +319,41 @@ def _catalog_norm(entry: dict[str, Any]) -> dict[str, Any]:
         "parent": entry.get("parent"),
         "grants": entry.get("grants") or {},
     }
+
+
+def _compact_flags(flags: Any) -> dict[str, Any]:
+    if not isinstance(flags, dict):
+        return {}
+    return {str(k): v for k, v in flags.items() if v not in (None, "")}
+
+
+def _permission_maps(snap: dict[str, Any]) -> dict[str, dict[str, Any]] | None:
+    catalog = snap.get("catalog")
+    if isinstance(catalog, list) and catalog:
+        return {str(e.get("key")): _catalog_norm(e) for e in catalog}
+    roles = snap.get("role_settings")
+    if not isinstance(roles, list) or not roles:
+        return None
+    out: dict[str, dict[str, Any]] = {}
+    for role in roles:
+        role_name = str(role.get("role_name") or role.get("role_id") or "")
+        for perm in role.get("permissions") or []:
+            key = f"{perm.get('type')}|{perm.get('section')}|{perm.get('permission')}"
+            entry = out.get(key)
+            if entry is None:
+                entry = {
+                    "type": perm.get("type"),
+                    "section": perm.get("section"),
+                    "permission": perm.get("permission"),
+                    "sub": perm.get("section"),
+                    "parent": "",
+                    "grants": {},
+                }
+                out[key] = entry
+            compact = _compact_flags(perm.get("flags"))
+            if compact:
+                entry["grants"][role_name] = compact
+    return out
 
 
 def _group_norm(g: dict[str, Any]) -> dict[str, Any]:
@@ -319,21 +403,22 @@ def compare_snapshots(
     if "role_settings" in components:
         if "role_settings" not in prev_set or "role_settings" not in tgt_set:
             not_comparable.append({"component": "role_settings", "reason": "not_captured"})
-        elif not _is_model_snapshot(previous) or not _is_model_snapshot(target):
-            not_comparable.append({"component": "role_settings", "reason": "legacy_schema"})
         else:
-            p_map = {str(e.get("key")): _catalog_norm(e) for e in previous.get("catalog") or []}
-            t_map = {str(e.get("key")): _catalog_norm(e) for e in target.get("catalog") or []}
-            rows.extend(
-                diff_maps(
-                    p_map,
-                    t_map,
-                    name_field="permission",
-                    compare_fields=["type", "section", "permission", "sub", "parent", "grants"],
-                    component="role_settings",
-                    object_kind="permission",
+            p_map = _permission_maps(previous)
+            t_map = _permission_maps(target)
+            if p_map is None or t_map is None:
+                not_comparable.append({"component": "role_settings", "reason": "legacy_schema"})
+            else:
+                rows.extend(
+                    diff_maps(
+                        p_map,
+                        t_map,
+                        name_field="permission",
+                        compare_fields=["type", "section", "permission", "sub", "parent", "grants"],
+                        component="role_settings",
+                        object_kind="permission",
+                    )
                 )
-            )
 
     if "group" in components:
         if "group" not in prev_set or "group" not in tgt_set:

@@ -89,7 +89,43 @@ def test_permission_grant_change_detected():
     tgt = _snap(["role_settings"], catalog=cat_b)
     result = compare_snapshots(prev, tgt, ["role_settings"])
     assert result["counts"]["modified"] >= 1
-    assert any(r["field"] == "grants" for r in result["rows"])
+    grant_rows = [r for r in result["rows"] if r["field"] == "R"]
+    assert grant_rows
+    assert grant_rows[0]["previous"] == {"view": True}
+    assert grant_rows[0]["target"]["Edit or Edit/Insert"] is True
+
+
+def test_grant_diff_only_emits_changed_roles():
+    cat_a = [
+        {
+            "key": "T|$_p",
+            "type": "User Permissions",
+            "section": "S",
+            "permission": "P",
+            "sub": "p",
+            "parent": "",
+            "grants": {"Keep": {"view": True}, "Change": {"view": True}},
+        }
+    ]
+    cat_b = [
+        {
+            "key": "T|$_p",
+            "type": "User Permissions",
+            "section": "S",
+            "permission": "P",
+            "sub": "p",
+            "parent": "",
+            "grants": {"Keep": {"view": True}, "Change": {"view": False}},
+        }
+    ]
+    result = compare_snapshots(
+        _snap(["role_settings"], catalog=cat_a),
+        _snap(["role_settings"], catalog=cat_b),
+        ["role_settings"],
+    )
+    fields = {r["field"] for r in result["rows"] if r["change_type"] != "unchanged"}
+    assert fields == {"Change"}
+    assert result["counts"]["modified"] == 1
 
 
 def test_unchanged_catalog_counts_unchanged():
@@ -109,6 +145,32 @@ def test_unchanged_catalog_counts_unchanged():
     result = compare_snapshots(prev, tgt, ["role_settings"])
     assert result["counts"]["modified"] == 0
     assert result["counts"]["unchanged"] == 1
+
+
+def test_role_settings_list_snapshot_is_comparable():
+    def rs(view: str, extra: str = "") -> dict:
+        return {
+            "captured_components": ["role_settings"],
+            "role_settings": [
+                {
+                    "role_id": "721",
+                    "role_name": "Data Admin",
+                    "permissions": [
+                        {
+                            "type": "Data_model",
+                            "section": "DATA_MODEL",
+                            "permission": "$_personalInfo_read",
+                            "flags": {"view": view, "editInsert": "", "correct": extra},
+                        }
+                    ],
+                }
+            ],
+        }
+
+    result = compare_snapshots(rs("Yes"), rs("Yes", extra="Yes"), ["role_settings"])
+    assert result["not_comparable"] == []
+    assert result["counts"]["modified"] >= 1
+    assert any(r["field"] == "Data Admin" for r in result["rows"])
 
 
 def test_user_role_union_removed():

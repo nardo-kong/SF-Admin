@@ -914,36 +914,34 @@ function ChatWorkspace({
               <div className="mx-auto w-full max-w-5xl">
                 <h2 className="text-2xl font-semibold tracking-tight text-zinc-100">Home</h2>
                 <p className="mt-1 text-sm text-zinc-500">
-                  Configuration tools are live. User Management is reserved for the next release.
+                  Two modules. Generation, Comparison, and Cleanup live under Configuration.
                 </p>
-                <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  <button type="button" className="sf-home-tile" onClick={() => goTo('generation')}>
-                    <span className="sf-home-tile-icon sf-tile-gen">
-                      <IconGenerate />
-                    </span>
-                    <p className="mt-3 text-sm font-semibold text-zinc-100">Generation</p>
-                    <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-                      Capture immutable Permission versions now or on a schedule.
-                    </p>
-                  </button>
-                  <button type="button" className="sf-home-tile" onClick={() => goTo('comparison')}>
-                    <span className="sf-home-tile-icon sf-tile-cmp">
-                      <IconCompare />
-                    </span>
-                    <p className="mt-3 text-sm font-semibold text-zinc-100">Comparison</p>
-                    <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-                      Diff two historical snapshots without treating missing data as removed.
-                    </p>
-                  </button>
-                  <button type="button" className="sf-home-tile" onClick={() => goTo('cleanup')}>
-                    <span className="sf-home-tile-icon sf-tile-cln">
-                      <IconCleanup />
-                    </span>
-                    <p className="mt-3 text-sm font-semibold text-zinc-100">Cleanup</p>
-                    <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-                      Scan live groups and roles. Deletes stay off until writes are enabled.
-                    </p>
-                  </button>
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                  <div className="sf-home-tile">
+                    <button type="button" className="sf-home-tile-main" onClick={() => goTo('generation')}>
+                      <span className="sf-home-tile-icon sf-tile-cfg">
+                        <IconConfig />
+                      </span>
+                      <p className="mt-3 text-sm font-semibold text-zinc-100">Configuration</p>
+                      <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+                        Capture, compare, and clean Permission snapshots.
+                      </p>
+                    </button>
+                    <div className="sf-home-tile-children" aria-label="Configuration tools">
+                      <button type="button" className="sf-home-sub" onClick={() => goTo('generation')}>
+                        <IconGenerate />
+                        Generation
+                      </button>
+                      <button type="button" className="sf-home-sub" onClick={() => goTo('comparison')}>
+                        <IconCompare />
+                        Comparison
+                      </button>
+                      <button type="button" className="sf-home-sub" onClick={() => goTo('cleanup')}>
+                        <IconCleanup />
+                        Cleanup
+                      </button>
+                    </div>
+                  </div>
                   <button type="button" className="sf-home-tile" onClick={() => goTo('user-management')}>
                     <span className="sf-home-tile-icon sf-tile-usr">
                       <IconUsers />

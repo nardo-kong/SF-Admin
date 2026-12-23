@@ -696,10 +696,45 @@ html[data-theme='dark'] .sf-nav-item-cln.sf-nav-item-active {
   text-align: left;
   transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
 }
-button.sf-home-tile:hover {
+button.sf-home-tile:hover,
+.sf-home-tile:hover {
   transform: translateY(-2px);
   border-color: var(--sf-green);
   box-shadow: 0 10px 24px rgba(15, 23, 32, 0.08);
+}
+.sf-home-tile-main {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+.sf-home-tile-children {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 1rem;
+  width: 100%;
+  border-top: 1px solid var(--color-zinc-800, #27272a);
+  padding-top: 0.9rem;
+}
+.sf-home-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-zinc-800, #27272a);
+  padding: 0.28rem 0.7rem;
+  font-size: 0.75rem;
+  color: var(--color-zinc-300, #d4d4d8);
+}
+.sf-home-sub:hover {
+  border-color: var(--sf-green);
+  color: var(--sf-green-accessible);
+}
+.sf-home-sub svg {
+  width: 14px;
+  height: 14px;
 }
 .sf-home-tile-icon {
   display: inline-flex;
@@ -709,6 +744,7 @@ button.sf-home-tile:hover {
   justify-content: center;
   border-radius: 0.75rem;
 }
+.sf-tile-cfg,
 .sf-tile-gen {
   background: #eef6d6;
   color: #26890d;
@@ -725,6 +761,7 @@ button.sf-home-tile:hover {
   background: #eef2f6;
   color: #64748b;
 }
+html[data-theme='dark'] .sf-tile-cfg,
 html[data-theme='dark'] .sf-tile-gen {
   background: rgba(134, 188, 37, 0.18);
   color: #86bc25;
@@ -792,6 +829,128 @@ html[data-theme='dark'] .sf-tile-usr {
 }
 .sf-data-table tbody tr:hover td {
   background: rgba(128, 128, 128, 0.06);
+}
+.sf-diff-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.sf-diff-table th,
+.sf-diff-table td {
+  vertical-align: top;
+}
+.sf-diff-table .col-comp {
+  width: 5.5rem;
+}
+.sf-diff-table .col-obj {
+  width: 9.5rem;
+}
+.sf-diff-table .col-field {
+  width: 8.5rem;
+}
+.sf-diff-table .col-prev,
+.sf-diff-table .col-tgt {
+  width: auto;
+}
+.sf-diff-table .col-chg {
+  width: 6.25rem;
+}
+.sf-diff-object {
+  display: block;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.sf-diff-object-id {
+  display: block;
+  margin-top: 0.15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--color-zinc-500, #71717a);
+}
+.sf-diff-field {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: 0.75rem;
+  color: var(--color-zinc-400, #a1a1aa);
+}
+.sf-diff-map {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  line-height: 1.4;
+}
+.sf-diff-entry {
+  display: block;
+  padding: 0.2rem 0.3rem;
+  border-radius: 4px;
+}
+.sf-diff-entry-name {
+  display: block;
+  margin-bottom: 0.12rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-zinc-100, #f4f4f5);
+}
+.sf-diff-flag {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 3px;
+  padding: 0.05rem 0.28rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+}
+.sf-diff-flag-k {
+  color: var(--color-zinc-500, #71717a);
+}
+.sf-diff-flag-v {
+  overflow-wrap: anywhere;
+}
+.sf-diff-omit {
+  font-size: 0.7rem;
+  color: var(--color-zinc-500, #71717a);
+}
+.sf-diff-text {
+  display: block;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+  line-height: 1.45;
+}
+.sf-diff-empty {
+  color: var(--color-zinc-500, #71717a);
+}
+.sf-diff-del {
+  background: #ffcecb;
+  color: #8b1219;
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.sf-diff-ins {
+  background: #aceebb;
+  color: #0d5c2e;
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+html[data-theme='dark'] .sf-diff-del {
+  background: rgba(248, 81, 73, 0.28);
+  color: #ffa198;
+}
+html[data-theme='dark'] .sf-diff-ins {
+  background: rgba(63, 185, 80, 0.28);
+  color: #7ee787;
+}
+.sf-diff-row-added td {
+  background: rgba(63, 185, 80, 0.06);
+}
+.sf-diff-row-removed td {
+  background: rgba(248, 81, 73, 0.06);
 }
 .sf-badge {
   display: inline-flex;

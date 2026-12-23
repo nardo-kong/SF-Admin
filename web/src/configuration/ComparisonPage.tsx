@@ -14,6 +14,7 @@ import {
   type DiffRow,
   type Version,
 } from './api'
+import { DiffValue } from './DiffValue'
 import {
   ChangeBadge,
   ErrorText,
@@ -24,16 +25,6 @@ import {
   TypeSelector,
   TypeUnavailable,
 } from './ui'
-
-function cell(v: unknown): string {
-  if (v == null) return ''
-  if (typeof v === 'string') return v
-  try {
-    return JSON.stringify(v)
-  } catch {
-    return String(v)
-  }
-}
 
 export function ComparisonPage({
   onLogout,
@@ -278,7 +269,15 @@ export function ComparisonPage({
                     </p>
                   ) : null}
                   <div className="overflow-x-auto">
-                    <table className="sf-data-table">
+                    <table className="sf-data-table sf-diff-table">
+                      <colgroup>
+                        <col className="col-comp" />
+                        <col className="col-obj" />
+                        <col className="col-field" />
+                        <col className="col-prev" />
+                        <col className="col-tgt" />
+                        <col className="col-chg" />
+                      </colgroup>
                       <thead>
                         <tr>
                           <th>Component</th>
@@ -298,15 +297,30 @@ export function ComparisonPage({
                           </tr>
                         ) : (
                           rows.map((r, i) => (
-                            <tr key={`${r.object_id}-${r.field}-${i}`}>
+                            <tr
+                              key={`${r.object_id}-${r.field}-${i}`}
+                              className={
+                                r.change_type === 'added'
+                                  ? 'sf-diff-row-added'
+                                  : r.change_type === 'removed'
+                                    ? 'sf-diff-row-removed'
+                                    : undefined
+                              }
+                            >
                               <td>{r.component}</td>
                               <td>
-                                {r.object_name}
-                                <span className="mt-0.5 block font-mono text-[11px] text-zinc-500">{r.object_id}</span>
+                                <span className="sf-diff-object">{r.object_name}</span>
+                                <span className="sf-diff-object-id">{r.object_id}</span>
                               </td>
-                              <td>{r.field}</td>
-                              <td className="max-w-[14rem] break-all text-zinc-400">{cell(r.previous)}</td>
-                              <td className="max-w-[14rem] break-all">{cell(r.target)}</td>
+                              <td className="sf-diff-field" title={r.field}>
+                                {r.field}
+                              </td>
+                              <td>
+                                <DiffValue previous={r.previous} target={r.target} side="previous" />
+                              </td>
+                              <td>
+                                <DiffValue previous={r.previous} target={r.target} side="target" />
+                              </td>
                               <td>
                                 <ChangeBadge change={r.change_type} />
                               </td>
@@ -356,7 +370,13 @@ export function ComparisonPage({
                 )}
                 {coverageNote ? <p className="text-xs text-zinc-500">{coverageNote}</p> : null}
                 {userRoles.length > 0 ? (
-                  <table className="sf-data-table">
+                  <table className="sf-data-table sf-diff-table">
+                    <colgroup>
+                      <col className="col-obj" />
+                      <col className="col-chg" />
+                      <col className="col-prev" />
+                      <col className="col-tgt" />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th>Role</th>
@@ -367,16 +387,37 @@ export function ComparisonPage({
                     </thead>
                     <tbody>
                       {userRoles.map((r) => (
-                        <tr key={r.role_id}>
+                        <tr
+                          key={r.role_id}
+                          className={
+                            r.change_type === 'added'
+                              ? 'sf-diff-row-added'
+                              : r.change_type === 'removed'
+                                ? 'sf-diff-row-removed'
+                                : undefined
+                          }
+                        >
                           <td>
-                            {r.role_name}
-                            <span className="mt-0.5 block font-mono text-[11px] text-zinc-500">{r.role_id}</span>
+                            <span className="sf-diff-object">{r.role_name}</span>
+                            <span className="sf-diff-object-id">{r.role_id}</span>
                           </td>
                           <td>
                             <ChangeBadge change={r.change_type} />
                           </td>
-                          <td>{r.previous_groups.join(', ') || '—'}</td>
-                          <td>{r.target_groups.join(', ') || '—'}</td>
+                          <td>
+                            <DiffValue
+                              previous={r.previous_groups.join(', ')}
+                              target={r.target_groups.join(', ')}
+                              side="previous"
+                            />
+                          </td>
+                          <td>
+                            <DiffValue
+                              previous={r.previous_groups.join(', ')}
+                              target={r.target_groups.join(', ')}
+                              side="target"
+                            />
+                          </td>
                         </tr>
                       ))}
                     </tbody>
